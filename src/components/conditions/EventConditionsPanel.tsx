@@ -54,6 +54,7 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
   const availabilityHere = useStore((s) => s.eventAvailability[event.id]);
   const setEventAvailability = useStore((s) => s.setEventAvailability);
   const rescheduleEvent = useStore((s) => s.rescheduleEvent);
+  const acceptRescheduledDate = useStore((s) => s.acceptRescheduledDate);
   const companyJoinRequests = useStore((s) => s.companyJoinRequests);
   const blockedUserIds = useStore((s) => s.blockedUserIds);
   const ensureConversation = useChatStore((s) => s.ensureEventGroupConversation);
@@ -291,6 +292,24 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
           )}
         </Row>
       </ul>
+
+      {myGroup && myGroup.dateAcceptedBy && me && (
+        myGroup.dateAcceptedBy.includes(me.id) ? (
+          myGroup.status === 'pending' && (
+            <p className="text-xs font-medium text-ink-muted">
+              {t('Περιμένουμε τους υπόλοιπους για τη νέα ημερομηνία', 'Waiting for the others on the new date')}
+            </p>
+          )
+        ) : (
+          <button
+            type="button"
+            onClick={() => acceptRescheduledDate(myGroup.id)}
+            className="tap-area inline-flex min-h-8 items-center rounded-full bg-accent px-3 text-xs font-bold text-accent-fg hover:bg-accent-strong"
+          >
+            {t('Ναι, μπορώ αυτή την ημερομηνία', 'Yes, I can make this date')}
+          </button>
+        )
+      )}
 
       {!cancelled && advice && advice.tips.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-label={t('Συμβουλές', 'Tips')}>

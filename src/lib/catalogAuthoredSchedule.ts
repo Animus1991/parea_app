@@ -26,6 +26,8 @@ export function preserveScheduleOverrides<T extends { id: string; date: string; 
   return events.map((event) => {
     const saved = priorById.get(event.id);
     if (!saved?.scheduleOverride) return event;
+    // The server already kept an override — a later edit on another device wins.
+    if (event.scheduleOverride) return event;
     return { ...event, date: saved.date, time: saved.time, scheduleOverride: true };
   });
 }

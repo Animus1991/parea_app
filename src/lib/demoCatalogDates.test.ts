@@ -81,6 +81,12 @@ describe('demoCatalogDates', () => {
     );
     expect(restored[0]?.date).toBe('2026-12-07');
     expect(restored[0]?.scheduleOverride).toBe(true);
+    const fromServer = preserveScheduleOverrides(
+      [{ id: 'e1', date: '2026-12-09', time: '18:00', scheduleOverride: true }],
+      [{ id: 'e1', date: '2026-12-07', time: '19:00', scheduleOverride: true }],
+    );
+    expect(fromServer[0]?.date).toBe('2026-12-09');
+    expect(fromServer[0]?.time).toBe('18:00');
   });
 
   it('shifts leftover May persist dates without double-shifting live nights', () => {

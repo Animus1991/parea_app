@@ -128,6 +128,8 @@ export interface Group {
   pendingMembers: string[]; // User IDs that applied/paid and wait for completion
   targetSize: number; // e.g. 4
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
+  /** After a date move: members who accepted the new slot. Missing means no reconfirm is in progress. */
+  dateAcceptedBy?: string[];
   discountUnlocked: boolean;
   meetingPoint?: string; // Revealed upon confirmation
   isLiveTrackingActive?: boolean;

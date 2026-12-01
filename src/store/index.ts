@@ -238,6 +238,7 @@ interface AppState extends OutingsSlice {
   cancelEvent: (eventId: string) => void;
   /** Organizer moves a cancelled or rained-off event to a new slot; its groups are asked to confirm again. */
   rescheduleEvent: (eventId: string, date: string, time: string) => void;
+  acceptRescheduledDate: (groupId: string) => void;
   /** When each person says they could make a new date for this event (weekends, weekday evenings, weekday mornings). */
   eventAvailability: Record<string, Record<string, string[]>>;
   setEventAvailability: (eventId: string, userId: string, slots: string[]) => void;
@@ -1140,11 +1141,12 @@ export const useStore = create<AppState>()(
         e.id === eventId ? { ...e, date, time, status: 'active' as const, scheduleOverride: true } : e,
       ),
       // Everyone confirms the new date again; nobody is silently moved.
-      groups: state.groups.map((g) =>
-        g.eventId === eventId && (g.status === 'cancelled' || g.status === 'confirmed')
-          ? { ...g, status: 'pending' as const }
-          : g,
-      ),
+      groups: state.groups.map((g) => {
+        if (g.eventId !== eventId) return g;
+        if (g.status === 'cancelled') return { ...g, status: 'pending' as const };
+        if (g.status === 'confirmed') return { ...g, status: 'pending' as const, dateAcceptedBy: [] as string[] };
+        return g;
+      }),
       eventsSource: 'mixed',
     }));
     void updateEventOnApi(eventId, { date, time, status: 'active', scheduleOverride: true }).catch(() => undefined);
@@ -1162,6 +1164,19 @@ export const useStore = create<AppState>()(
         forUserId: uid,
       }),
     );
+  },
+
+  acceptRescheduledDate: (groupId) => {
+    const uid = get().currentUser?.id;
+    if (!uid) return;
+    set((state) => ({
+      groups: state.groups.map((g) => {
+        if (g.id !== groupId || !g.dateAcceptedBy || !g.members.includes(uid)) return g;
+        const dateAcceptedBy = [...new Set([...g.dateAcceptedBy, uid])];
+        const allIn = g.members.length > 0 && g.members.every((id) => dateAcceptedBy.includes(id));
+        return { ...g, dateAcceptedBy, ...(allIn ? { status: 'confirmed' as const } : {}) };
+      }),
+    }));
   },
 
   eventAvailability: {},
