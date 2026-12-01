@@ -2,6 +2,7 @@ import type { Event } from '../../types';
 import { getEventDateRange } from '../eventCalendarExport';
 import { haversineKm } from '../haversine';
 import { isLiveCatalogEvent } from '../eventDisplay';
+import { eventSetting } from './setting';
 
 const BUFFER_MS = 60 * 60_000;
 
@@ -20,6 +21,8 @@ export function relatedEvents(
   busy: { start: Date; end: Date }[] = [],
   now = new Date(),
   limit = 8,
+  /** The event looks rained off: indoor events the same day come first, as a plan B. */
+  rainy = false,
 ): Event[] {
   const here = getEventDateRange(event);
   const tags = new Set((event.tags ?? []).map((t) => t.toLowerCase()));
@@ -28,9 +31,11 @@ export function relatedEvents(
     if (e.id === event.id || !isLiveCatalogEvent(e)) continue;
     const range = getEventDateRange(e);
     if (!range || range.start <= now) continue;
-    if (here && isLiveCatalogEvent(event) && overlaps(here, range)) continue;
+    const sameDay = here ? range.start.toDateString() === here.start.toDateString() : false;
+    const planB = rainy && sameDay && eventSetting(e) === 'indoor';
+    if (here && isLiveCatalogEvent(event) && overlaps(here, range) && !planB) continue;
     if (busy.some((b) => overlaps(b, range))) continue;
-    let score = 0;
+    let score = planB ? 10 : 0;
     if (e.category === event.category) score += 3;
     score += Math.min(3, (e.tags ?? []).filter((t) => tags.has(t.toLowerCase())).length);
     if (typeof e.lat === 'number' && typeof e.lng === 'number' && typeof event.lat === 'number' && typeof event.lng === 'number') {

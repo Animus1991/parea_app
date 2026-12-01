@@ -33,6 +33,7 @@ test.describe('Before you go: weather, the trip, who is going', () => {
   });
 
   test('without a reading the badge shows no made-up temperature', async ({ page }) => {
+    await page.route('**/api/forecast?**', (route) => route.fulfill({ status: 502, body: '{}' }));
     await page.route('https://api.open-meteo.com/**', (route) => route.abort());
     await enterDemoGuest(page);
     const badge = page.locator('[data-weather-badge]').first();
@@ -79,10 +80,12 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     await enterDemoGuest(page);
     await page.goto('/plans');
     await expect(page.locator('#main-content')).toBeVisible();
+    // As the organizer's «Ακύρωση» does: the event and its groups are cancelled.
     await page.evaluate(() => {
       const k = 'nakamas-store-v1';
       const d = JSON.parse(localStorage.getItem(k) || '{}');
       d.state.events = d.state.events.map((e: { id: string }) => (e.id === 'e21' ? { ...e, status: 'cancelled' } : e));
+      d.state.groups = d.state.groups.map((g: { eventId: string }) => (g.eventId === 'e21' ? { ...g, status: 'cancelled' } : g));
       localStorage.setItem(k, JSON.stringify(d));
     });
     await page.route('**/api/events', async (route) => {
@@ -96,8 +99,43 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     await expect(panel).toContainText('Η εκδήλωση ακυρώθηκε');
     await expect(panel).toContainText('Καλύτερες νέες ημερομηνίες');
     await expect(panel.locator('[data-reschedule] ol > li')).toHaveCount(3);
+    // Each person can say when they could make it; the suggestions follow.
+    const weekends = panel.getByRole('button', { name: 'Σαββατοκύριακα' });
+    const before = await weekends.getAttribute('aria-pressed');
+    await weekends.click();
+    await expect(weekends).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
     await panel.getByRole('button', { name: 'Πρότεινέ τες στην παρέα' }).click();
     await expect(page.getByText('Η ψηφοφορία μπήκε στη συνομιλία της παρέας')).toBeVisible();
+  });
+
+  test('the organizer moves a cancelled event to a suggested date and the groups confirm again', async ({ page }) => {
+    await mockOpenMeteo(page);
+    await enterDemoGuest(page);
+    await page.goto('/plans');
+    await expect(page.locator('#main-content')).toBeVisible();
+    await page.evaluate(() => {
+      const k = 'nakamas-store-v1';
+      const d = JSON.parse(localStorage.getItem(k) || '{}');
+      d.state.events = d.state.events.map((e: { id: string }) => (e.id === 'e21' ? { ...e, status: 'cancelled', organizerId: 'u1' } : e));
+      d.state.groups = d.state.groups.map((g: { eventId: string }) => (g.eventId === 'e21' ? { ...g, status: 'cancelled' } : g));
+      localStorage.setItem(k, JSON.stringify(d));
+    });
+    await page.route('**/api/events', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.events = json.events.map((e: { id: string }) => (e.id === 'e21' ? { ...e, status: 'cancelled', organizerId: 'u1' } : e));
+      await route.fulfill({ response, json });
+    });
+    await page.goto('/events/e21#conditions');
+    const panel = page.locator('#conditions');
+    await panel.getByRole('button', { name: 'Μετάθεση εδώ' }).first().click();
+    await expect(page.getByText('Η εκδήλωση μεταφέρθηκε. Οι παρέες θα επιβεβαιώσουν ξανά.')).toBeVisible();
+    await expect(panel).not.toContainText('Η εκδήλωση ακυρώθηκε');
+    const groupStatus = await page.evaluate(() => {
+      const d = JSON.parse(localStorage.getItem('nakamas-store-v1') || '{}');
+      return d.state.groups.filter((g: { eventId: string }) => g.eventId === 'e21').map((g: { status: string }) => g.status);
+    });
+    expect(groupStatus.every((st: string) => st === 'pending')).toBe(true);
   });
 
   test('plan cards carry the forecast chip that opens Before you go', async ({ page }) => {

@@ -6,7 +6,7 @@ import { weatherKind } from './weather';
 
 export type ConditionLevel = 'good' | 'watch' | 'risk';
 
-export type TipId = 'umbrella' | 'rain_off' | 'storm' | 'wind' | 'heat' | 'cold' | 'leave_early' | 'far_rain' | 'sunset' | 'short_group';
+export type TipId = 'umbrella' | 'rain_off' | 'storm' | 'wind' | 'heat' | 'cold' | 'leave_early' | 'rain_start' | 'rain_slow' | 'sunset' | 'short_group';
 
 export interface Tip {
   id: TipId;
@@ -23,6 +23,19 @@ export interface Advice {
 
 const RAIN_LIKELY = 60;
 const RAIN_POSSIBLE = 40;
+
+/** Rain the person would actually get wet in, or that slows the roads. */
+export function isWet(h: WeatherHour | null | undefined): boolean {
+  if (!h) return false;
+  const kind = weatherKind(h.code);
+  return h.rainChance >= RAIN_LIKELY || h.rainMm >= 1 || kind === 'rain' || kind === 'storm';
+}
+
+/** Wet roads are slower: about 15% more driving time, never less than 5 minutes. */
+export function rainDelayMinutes(travel: TravelEstimate | null | undefined, wet: boolean): number {
+  if (!travel || !wet || travel.mode !== 'drive') return 0;
+  return Math.max(5, Math.round((travel.minutes * 0.15) / 5) * 5);
+}
 
 function hhmm(iso: string | undefined): string | null {
   return iso && iso.length >= 16 ? iso.slice(11, 16) : null;
@@ -41,6 +54,10 @@ export function buildAdvice(input: {
   /** When it ends; the sunset note only shows when it gets dark during the event. */
   end?: Date | null;
   travel?: TravelEstimate | null;
+  /** Forecast where the person starts from, at the time they should leave (with their permission). */
+  originHour?: WeatherHour | null;
+  /** When they should leave, for the «raining where you are» line. */
+  leaveAt?: Date | null;
   /** The person's own group still needs this many people. */
   groupNeeds?: number;
 }): Advice {
@@ -80,8 +97,21 @@ export function buildAdvice(input: {
       tips.push({ id: 'cold', el: `Κρύο ${hour.feelsC}°: ντύσου ζεστά`, en: `Cold ${hour.feelsC}°: dress warmly` });
       raise('watch');
     }
-    if ((rainy || kind === 'storm') && travel && travel.km >= 10) {
-      tips.push({ id: 'far_rain', el: 'Μακρινή διαδρομή με βροχή: υπολόγισε επιπλέον χρόνο', en: 'Long trip in the rain: allow extra time' });
+  }
+
+  // The trip: rain where the person starts, and slower roads in the wet.
+  if (setting !== 'online' && travel) {
+    const startWet = isWet(input.originHour);
+    if (startWet && input.leaveAt) {
+      const at = `${String(input.leaveAt.getHours()).padStart(2, '0')}:${String(input.leaveAt.getMinutes()).padStart(2, '0')}`;
+      if (!tips.some((t) => t.id === 'umbrella')) {
+        tips.push({ id: 'rain_start', el: `Βρέχει εκεί που ξεκινάς στις ${at}: πάρε ομπρέλα`, en: `Rain where you start at ${at}: take an umbrella` });
+      }
+      raise('watch');
+    }
+    const extra = rainDelayMinutes(travel, startWet || isWet(hour));
+    if (extra > 0) {
+      tips.push({ id: 'rain_slow', el: `Με βροχή η διαδρομή θέλει ~${extra}′ παραπάνω`, en: `Rain adds ~${extra} min to the trip` });
       raise('watch');
     }
   }

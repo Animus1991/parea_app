@@ -10,12 +10,12 @@ import { formatPlanWhen } from '../../lib/dateLocale';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { parseDurationHours } from '../../lib/miniOutings';
-import { buildAdvice, type ConditionLevel } from '../../lib/conditions/advice';
+import { buildAdvice, isWet, rainDelayMinutes, type ConditionLevel } from '../../lib/conditions/advice';
 import { attendanceChange, eventAttendance, markAttendanceSeen } from '../../lib/conditions/attendance';
 import { suggestSlots } from '../../lib/conditions/reschedule';
 import { eventSetting, SETTING_LABEL } from '../../lib/conditions/setting';
 import { leaveBy, trafficLevel, TRAFFIC_LABEL } from '../../lib/conditions/traffic';
-import { dayOf, daysUntilForecast, weatherKind, WEATHER_LABEL, worstHourBetween } from '../../lib/conditions/weather';
+import { dayOf, daysUntilForecast, forecastAt, hourKey, weatherKind, WEATHER_LABEL, worstHourBetween } from '../../lib/conditions/weather';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
@@ -49,6 +49,9 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
   const groups = useStore((s) => s.groups);
   const events = useStore((s) => s.events);
   const userSettings = useStore((s) => s.userSettings);
+  const availabilityHere = useStore((s) => s.eventAvailability[event.id]);
+  const setEventAvailability = useStore((s) => s.setEventAvailability);
+  const rescheduleEvent = useStore((s) => s.rescheduleEvent);
   const ensureConversation = useChatStore((s) => s.ensureEventGroupConversation);
   const sendRichMessage = useChatStore((s) => s.sendRichMessage);
 
@@ -60,32 +63,44 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
   const { forecast, status } = useForecast(coords?.lat, coords?.lng);
   const location = useMyLocation();
   const travel = useTravelTime(location.position, coords, start);
+  // Weather where the person starts, only once they have shared where that is.
+  const { forecast: originForecast } = useForecast(location.position?.lat, location.position?.lng);
 
   const hour = start && end ? worstHourBetween(forecast, start, end) : null;
   const day = start ? dayOf(forecast, start) : null;
   const waitDays = start ? daysUntilForecast(start) : 0;
 
+  const firstLeave = travel && start ? leaveBy(start, travel.minutes) : null;
+  const originHour = firstLeave ? forecastAt(originForecast, firstLeave) : null;
+  const rainExtra = rainDelayMinutes(travel, isWet(originHour) || isWet(hour));
+  const leave = travel && start ? leaveBy(start, travel.minutes + rainExtra) : null;
+
+  const cancelled = !isLiveCatalogEvent(event);
   const attendance = eventAttendance(event, groups);
+  // A cancelled event's groups are cancelled with it; who was interested still counts.
+  const interestedIds = [...new Set(groups.filter((g) => g.eventId === event.id).flatMap((g) => g.members))];
   const change = useMemo(() => attendanceChange(event.id, attendance.going), [event.id, attendance.going]);
   useEffect(() => () => markAttendanceSeen(event.id, attendance.going), [event.id, attendance.going]);
 
   const myGroup = me
-    ? groups.find((g) => g.eventId === event.id && g.members.includes(me.id) && (g.status === 'pending' || g.status === 'confirmed'))
+    ? groups.find(
+        (g) => g.eventId === event.id && g.members.includes(me.id) && (cancelled || g.status === 'pending' || g.status === 'confirmed'),
+      )
     : undefined;
-  const groupNeeds = myGroup && myGroup.status === 'pending' ? Math.max(0, myGroup.targetSize - myGroup.members.length) : 0;
-  const advice = start ? buildAdvice({ setting, hour, day, start, end, travel, groupNeeds }) : null;
+  const isOrganizer = Boolean(me && event.organizerId === me.id);
+  const groupNeeds = !cancelled && myGroup && myGroup.status === 'pending' ? Math.max(0, myGroup.targetSize - myGroup.members.length) : 0;
+  const advice = start ? buildAdvice({ setting, hour, day, start, end, travel, originHour, leaveAt: leave, groupNeeds }) : null;
+  const myDefaultSlots = [...(userSettings.availability ?? []), ...(me?.discoveryPrefs?.schedule ?? [])];
+  const mySlots = (me && availabilityHere?.[me.id]) ?? myDefaultSlots;
 
-  const cancelled = !isLiveCatalogEvent(event);
   const showAlternatives = Boolean(start && (cancelled || advice?.weatherRisk));
   const alternatives = useMemo(() => {
     if (!showAlternatives || !start) return [];
-    const interested = groups.filter((g) => g.eventId === event.id).flatMap((g) => g.members);
-    const people = [...new Set(interested)].map((id) =>
-      id === me?.id
-        ? [...(userSettings.availability ?? []), ...(me?.discoveryPrefs?.schedule ?? [])]
-        : users.find((u) => u.id === id)?.discoveryPrefs?.schedule,
+    // What each person said for this event first, then their general availability.
+    const people = interestedIds.map((id) =>
+      availabilityHere?.[id] ?? (id === me?.id ? mySlots : users.find((u) => u.id === id)?.discoveryPrefs?.schedule),
     );
-    if (me && !interested.includes(me.id)) people.push([...(userSettings.availability ?? []), ...(me.discoveryPrefs?.schedule ?? [])]);
+    if (me && !interestedIds.includes(me.id)) people.push(mySlots);
     const busy = me
       ? groups
           .filter((g) => g.members.includes(me.id) && g.eventId !== event.id && g.status !== 'cancelled')
@@ -94,7 +109,9 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
           .filter((r): r is { start: Date; end: Date } => Boolean(r))
       : [];
     return suggestSlots({ start, durationHours: parseDurationHours(event.duration), setting, forecast, people, busy });
-  }, [showAlternatives, start, groups, event.id, event.duration, me, userSettings.availability, users, events, setting, forecast]);
+    // `start` is rebuilt each render from the event's date and time, which the deps already cover.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAlternatives, event.date, event.time, groups, event.id, event.duration, me, interestedIds.join(','), mySlots.join(','), availabilityHere, users, events, setting, forecast]);
 
   if (setting === 'online' || !start) return null;
 
@@ -117,7 +134,7 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
         question,
         options: alternatives.map((s, i) => ({
           id: `opt_${i}`,
-          label: formatPlanWhen(s.start.toISOString().slice(0, 10), hm(s.start), language),
+          label: formatPlanWhen(hourKey(s.start).slice(0, 10), hm(s.start), language),
           voterIds: [],
         })),
       },
@@ -126,7 +143,15 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
   };
 
   const kind = hour ? weatherKind(hour.code) : null;
-  const leave = travel && start ? leaveBy(start, travel.minutes) : null;
+  const toggleSlot = (slot: string) => {
+    if (!me) return;
+    const next = mySlots.includes(slot) ? mySlots.filter((x) => x !== slot) : [...new Set([...mySlots, slot])];
+    setEventAvailability(event.id, me.id, next);
+  };
+  const moveTo = (when: Date) => {
+    rescheduleEvent(event.id, hourKey(when).slice(0, 10), hm(when));
+    toast.success(t('Η εκδήλωση μεταφέρθηκε. Οι παρέες θα επιβεβαιώσουν ξανά.', 'The event was moved. Groups will confirm again.'));
+  };
   const sourceLabel = travel
     ? travel.source === 'live_traffic'
       ? t('με την τρέχουσα κίνηση', 'with current traffic')
@@ -223,18 +248,18 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
         {/* Who is going, live */}
         <Row icon={<Users className="h-4 w-4 text-ink-muted" aria-hidden />}>
           <p className="font-bold text-ink" aria-live="polite">
-            {attendance.going > 0
+            {(cancelled ? interestedIds.length : attendance.going) > 0
               ? cancelled
                 ? t(
-                    `${countNoun(attendance.going, 'άτομο ενδιαφέρθηκε', 'άτομα ενδιαφέρθηκαν')}`,
-                    `${countNoun(attendance.going, 'person was interested', 'people were interested')}`,
+                    countNoun(interestedIds.length, 'άτομο ενδιαφέρθηκε', 'άτομα ενδιαφέρθηκαν'),
+                    countNoun(interestedIds.length, 'person was interested', 'people were interested'),
                   )
                 : t(
                     `${countNoun(attendance.going, 'άτομο πάει', 'άτομα πάνε')} σε ${countNoun(attendance.groups, 'παρέα', 'παρέες')}`,
                     `${countNoun(attendance.going, 'person going', 'people going')} in ${countNoun(attendance.groups, 'group', 'groups')}`,
                   )
               : t('Δεν έχει μπει κανείς ακόμη', 'Nobody has joined yet')}
-            {change.delta !== 0 && (
+            {!cancelled && change.delta !== 0 && (
               <span className={cn('ml-1.5 text-xs', change.delta > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-ink-muted')}>
                 {change.delta > 0 ? `+${change.delta}` : change.delta} {t('από την τελευταία σου ματιά', 'since you last looked')}
               </span>
@@ -267,14 +292,53 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
           </p>
           <ol className="space-y-1.5">
             {alternatives.map((s) => (
-              <li key={s.start.toISOString()} className="text-sm">
-                <span className="font-bold text-ink">{formatPlanWhen(s.start.toISOString().slice(0, 10), hm(s.start), language)}</span>
-                {s.reasons.length > 0 && (
-                  <span className="text-xs font-medium text-ink-muted"> · {s.reasons.map((r) => t(r.el, r.en)).join(' · ')}</span>
+              <li key={s.start.toISOString()} className="flex flex-wrap items-center gap-x-2 text-sm">
+                <span className="min-w-0 flex-1">
+                  <span className="font-bold text-ink">{formatPlanWhen(hourKey(s.start).slice(0, 10), hm(s.start), language)}</span>
+                  {s.reasons.length > 0 && (
+                    <span className="text-xs font-medium text-ink-muted"> · {s.reasons.map((r) => t(r.el, r.en)).join(' · ')}</span>
+                  )}
+                </span>
+                {isOrganizer && (
+                  <button
+                    type="button"
+                    onClick={() => moveTo(s.start)}
+                    className="tap-area inline-flex min-h-7 items-center rounded-full border border-border px-2.5 text-xs font-bold text-ink hover:bg-surface"
+                  >
+                    {t('Μετάθεση εδώ', 'Move here')}
+                  </button>
                 )}
               </li>
             ))}
           </ol>
+          {me && (
+            <div className="mt-3">
+              <p className="mb-1.5 text-xs font-bold text-ink">{t('Πότε μπορείς εσύ;', 'When can you make it?')}</p>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Πότε μπορείς εσύ;', 'When can you make it?')}>
+                {[
+                  { id: 'weekday_mornings', el: 'Πρωινά καθημερινών', en: 'Weekday mornings' },
+                  { id: 'weekday_evenings', el: 'Βράδια καθημερινών', en: 'Weekday evenings' },
+                  { id: 'weekends', el: 'Σαββατοκύριακα', en: 'Weekends' },
+                ].map((slot) => {
+                  const on = mySlots.includes(slot.id) || (slot.id === 'weekday_evenings' && mySlots.includes('weekday_eve')) || (slot.id === 'weekday_mornings' && mySlots.includes('mornings'));
+                  return (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleSlot(slot.id)}
+                      className={cn(
+                        'tap-area inline-flex min-h-7 items-center rounded-full border px-2.5 text-xs font-bold',
+                        on ? 'border-accent bg-accent-soft text-accent-strong' : 'border-border text-ink hover:bg-surface',
+                      )}
+                    >
+                      {t(slot.el, slot.en)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {myGroup && (
             <button
               type="button"

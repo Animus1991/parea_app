@@ -73,13 +73,38 @@ export function gridKey(lat: number, lng: number): string {
   return `${lat.toFixed(2)},${lng.toFixed(2)}`;
 }
 
-export function forecastUrl(lat: number, lng: number): string {
+/** The query both the browser and the server proxy send to Open-Meteo. */
+export function forecastQuery(lat: number, lng: number): string {
   const hourly = 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day';
   const daily = 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset';
   return (
-    `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}` +
+    `latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}` +
     `&current=${hourly}&hourly=${hourly}&daily=${daily}&timezone=auto&forecast_days=${FORECAST_HORIZON_DAYS}`
   );
+}
+
+export function forecastUrl(lat: number, lng: number): string {
+  return `https://api.open-meteo.com/v1/forecast?${forecastQuery(lat, lng)}`;
+}
+
+/**
+ * Our own server first: one shared cache for everyone and the commercial key
+ * when it is set. Static hosting has no /api, so the browser then asks
+ * Open-Meteo directly for the rest of the session.
+ */
+let proxyDown = false;
+async function fetchForecastJson(lat: number, lng: number): Promise<OpenMeteoResponse | null> {
+  if (!proxyDown) {
+    try {
+      const r = await fetch(`/api/forecast?lat=${lat.toFixed(2)}&lng=${lng.toFixed(2)}`);
+      if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) return (await r.json()) as OpenMeteoResponse;
+      proxyDown = true;
+    } catch {
+      proxyDown = true;
+    }
+  }
+  const r = await fetch(forecastUrl(lat, lng));
+  return r.ok ? ((await r.json()) as OpenMeteoResponse) : null;
 }
 
 type Num = number | null | undefined;
@@ -182,8 +207,7 @@ export function loadForecast(lat: number, lng: number): Promise<Forecast | null>
   }
   const pending = inflight.get(key);
   if (pending) return pending;
-  const p = fetch(forecastUrl(lat, lng))
-    .then((r) => (r.ok ? (r.json() as Promise<OpenMeteoResponse>) : null))
+  const p = fetchForecastJson(lat, lng)
     .then((data) => {
       const f = data ? parseForecast(data, lat, lng) : null;
       if (f) {
