@@ -293,13 +293,11 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
         </Row>
       </ul>
 
-      {myGroup && myGroup.dateAcceptedBy && me && (
+      {!cancelled && myGroup?.status === 'pending' && myGroup.dateAcceptedBy && me && (
         myGroup.dateAcceptedBy.includes(me.id) ? (
-          myGroup.status === 'pending' && (
-            <p className="text-xs font-medium text-ink-muted">
-              {t('Περιμένουμε τους υπόλοιπους για τη νέα ημερομηνία', 'Waiting for the others on the new date')}
-            </p>
-          )
+          <p className="text-xs font-medium text-ink-muted">
+            {t('Περιμένουμε τους υπόλοιπους για τη νέα ημερομηνία', 'Waiting for the others on the new date')}
+          </p>
         ) : (
           <button
             type="button"

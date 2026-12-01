@@ -158,6 +158,7 @@ export function preserveLockedFixtureDates<T extends { id: string; date: string;
   const priorById = new Map(prior.map((event) => [event.id, event]));
   return events.map((event) => {
     if (!lockedEventIds.has(event.id)) return event;
+    if ('scheduleOverride' in event && (event as { scheduleOverride?: boolean }).scheduleOverride) return event;
     const saved = priorById.get(event.id);
     return saved ? { ...event, date: saved.date, time: saved.time } : event;
   });

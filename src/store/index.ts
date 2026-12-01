@@ -9,6 +9,7 @@ import { mockGroups } from "../data/mockGroups";
 import { mockCalendarPlanEvents, mockCalendarPlanGroups } from "../data/mockCalendarPlan";
 import { coerceAuthoredSeasonToLive } from "../lib/demoCatalogDates";
 import { preserveScheduleOverrides, withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
+import { reopenGroupsForMovedEvents, withDateAcceptance } from "../lib/dateAcceptance";
 import { eventCoverUrl } from "../lib/eventCover";
 import { isLiveCatalogEvent } from "../lib/eventDisplay";
 import { lockedMiniOutingFixtureIds, preserveLockedFixtureDates, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
@@ -502,6 +503,7 @@ export const useStore = create<AppState>()(
       const extras = state.events.filter((e) => !apiIds.has(e.id));
       return {
         events: extras.length ? [...live, ...extras] : live,
+        groups: reopenGroupsForMovedEvents(state.groups, state.events, live),
         eventsSource: extras.length ? 'mixed' : 'api',
         eventsLoading: false,
       };
@@ -811,7 +813,7 @@ export const useStore = create<AppState>()(
           blockedUserIds: state.blockedUserIds,
           price: event?.isPaid ? event.price : 0,
         });
-        nextGroup = handed.group;
+        nextGroup = withDateAcceptance(handed.group);
         toUserId = handed.toUserId;
         newHostId = handed.newHostId;
       }
@@ -1143,8 +1145,9 @@ export const useStore = create<AppState>()(
       // Everyone confirms the new date again; nobody is silently moved.
       groups: state.groups.map((g) => {
         if (g.eventId !== eventId) return g;
-        if (g.status === 'cancelled') return { ...g, status: 'pending' as const };
-        if (g.status === 'confirmed') return { ...g, status: 'pending' as const, dateAcceptedBy: [] as string[] };
+        if (g.status === 'cancelled' || g.status === 'confirmed') {
+          return { ...g, status: 'pending' as const, dateAcceptedBy: [] as string[] };
+        }
         return g;
       }),
       eventsSource: 'mixed',
@@ -1171,10 +1174,10 @@ export const useStore = create<AppState>()(
     if (!uid) return;
     set((state) => ({
       groups: state.groups.map((g) => {
-        if (g.id !== groupId || !g.dateAcceptedBy || !g.members.includes(uid)) return g;
-        const dateAcceptedBy = [...new Set([...g.dateAcceptedBy, uid])];
-        const allIn = g.members.length > 0 && g.members.every((id) => dateAcceptedBy.includes(id));
-        return { ...g, dateAcceptedBy, ...(allIn ? { status: 'confirmed' as const } : {}) };
+        if (g.id !== groupId || g.status !== 'pending' || !g.dateAcceptedBy || !g.members.includes(uid)) return g;
+        const event = state.events.find((e) => e.id === g.eventId);
+        if (!event || event.status === 'cancelled' || event.status === 'archived') return g;
+        return withDateAcceptance({ ...g, dateAcceptedBy: [...new Set([...g.dateAcceptedBy, uid])] });
       }),
     }));
   },

@@ -194,4 +194,18 @@ describe('mini outing last-minute filters', () => {
     const rolled = withFreshMiniOutingDates([{ id: 'nn1', date: '2026-12-08', time: '20:30' }], later, locked);
     expect(rolled[0].date).toBe(dayFromNow(7, later));
   });
+
+  it('keeps a server-moved booked outing instead of the old local slot', () => {
+    const locked = lockedMiniOutingFixtureIds(
+      [{ id: 'g-mo4', eventId: 'mo4', members: ['u2', 'u1'] }],
+      [{ id: 'g-mo4', eventId: 'mo4', members: ['u2'] }],
+    );
+    const kept = preserveLockedFixtureDates(
+      [{ id: 'mo4', date: '2026-12-07', time: '11:00', scheduleOverride: true }],
+      [{ id: 'mo4', date: '2026-11-22', time: '17:00' }],
+      locked,
+    );
+    expect(kept[0].date).toBe('2026-12-07');
+    expect(kept[0].time).toBe('11:00');
+  });
 });
