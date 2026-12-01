@@ -103,6 +103,8 @@ export interface Event {
   isPlatformEvent?: boolean;
   /** Lifecycle status set by the organizer dashboard (Φ20.1); absent = active. */
   status?: 'active' | 'cancelled' | 'archived';
+  /** Organizer chose a date; rolling demo overlays must not put it back. */
+  scheduleOverride?: boolean;
   /** Φ27 — `mini_outing`: coffee / run / walk created by a member, no organizer event behind it. */
   kind?: 'event' | 'mini_outing';
   /** Φ27 — our own small-group nights (Fever Candlelight, adapted). */

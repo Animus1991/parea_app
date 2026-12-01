@@ -138,6 +138,7 @@ export function withFreshMiniOutingDates<T extends { id: string; date: string; t
   lockedEventIds: ReadonlySet<string> = new Set(),
 ): T[] {
   return events.map((event) => {
+    if ('scheduleOverride' in event && (event as { scheduleOverride?: boolean }).scheduleOverride) return event;
     if (lockedEventIds.has(event.id)) return event;
     const spec = MINI_OUTING_FIXTURE_OFFSETS[event.id] ?? NAKAMAS_NIGHT_FIXTURE_OFFSETS[event.id];
     if (!spec) return event;

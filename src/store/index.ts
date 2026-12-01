@@ -8,7 +8,7 @@ import { mockEvents } from "../data/mockEvents";
 import { mockGroups } from "../data/mockGroups";
 import { mockCalendarPlanEvents, mockCalendarPlanGroups } from "../data/mockCalendarPlan";
 import { coerceAuthoredSeasonToLive } from "../lib/demoCatalogDates";
-import { withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
+import { preserveScheduleOverrides, withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
 import { eventCoverUrl } from "../lib/eventCover";
 import { isLiveCatalogEvent } from "../lib/eventDisplay";
 import { lockedMiniOutingFixtureIds, preserveLockedFixtureDates, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
@@ -485,14 +485,17 @@ export const useStore = create<AppState>()(
       // same event never shows one date on Plans and another on its own page.
       // Booked fixtures keep the date the person joined, not a later seed.
       const locked = lockedMiniOutingFixtureIds(state.groups, seedGroups());
-      const live = preserveLockedFixtureDates(
-        withFreshMiniOutingDates(
-          coerceAuthoredSeasonToLive(withFreshCatalogDates(apiEvents)),
-          new Date(),
+      const live = preserveScheduleOverrides(
+        preserveLockedFixtureDates(
+          withFreshMiniOutingDates(
+            coerceAuthoredSeasonToLive(withFreshCatalogDates(apiEvents)),
+            new Date(),
+            locked,
+          ),
+          state.events,
           locked,
         ),
         state.events,
-        locked,
       );
       const apiIds = new Set(live.map((e) => e.id));
       const extras = state.events.filter((e) => !apiIds.has(e.id));
@@ -1133,12 +1136,18 @@ export const useStore = create<AppState>()(
     if (!event) return;
     const memberIds = Array.from(new Set(get().groups.filter((g) => g.eventId === eventId).flatMap((g) => g.members)));
     set((state) => ({
-      events: state.events.map((e) => (e.id === eventId ? { ...e, date, time, status: 'active' as const } : e)),
+      events: state.events.map((e) =>
+        e.id === eventId ? { ...e, date, time, status: 'active' as const, scheduleOverride: true } : e,
+      ),
       // Everyone confirms the new date again; nobody is silently moved.
-      groups: state.groups.map((g) => (g.eventId === eventId && g.status === 'cancelled' ? { ...g, status: 'pending' as const } : g)),
+      groups: state.groups.map((g) =>
+        g.eventId === eventId && (g.status === 'cancelled' || g.status === 'confirmed')
+          ? { ...g, status: 'pending' as const }
+          : g,
+      ),
       eventsSource: 'mixed',
     }));
-    void updateEventOnApi(eventId, { date, time, status: 'active' }).catch(() => undefined);
+    void updateEventOnApi(eventId, { date, time, status: 'active', scheduleOverride: true }).catch(() => undefined);
     const stamp = Date.now();
     memberIds.forEach((uid, i) =>
       get().addNotification({
@@ -2447,14 +2456,17 @@ export const useStore = create<AppState>()(
           return e.imageUrl === cover ? e : { ...e, imageUrl: cover };
         });
         const locked = lockedMiniOutingFixtureIds(groups, current.groups);
-        const events = preserveLockedFixtureDates(
-          withFreshMiniOutingDates(
-            coerceAuthoredSeasonToLive(withFreshCatalogDates(mergedEvents)),
-            new Date(),
+        const events = preserveScheduleOverrides(
+          preserveLockedFixtureDates(
+            withFreshMiniOutingDates(
+              coerceAuthoredSeasonToLive(withFreshCatalogDates(mergedEvents)),
+              new Date(),
+              locked,
+            ),
+            mergedEvents,
             locked,
           ),
           mergedEvents,
-          locked,
         );
         // isAdmin comes only from the trusted seeds, never from persisted
         // (user-editable) localStorage state.

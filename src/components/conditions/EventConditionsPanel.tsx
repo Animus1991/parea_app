@@ -17,6 +17,7 @@ import { eventSetting, SETTING_LABEL } from '../../lib/conditions/setting';
 import { leaveBy, trafficLevel, TRAFFIC_LABEL } from '../../lib/conditions/traffic';
 import { dayOf, daysUntilForecast, forecastAt, hourKey, weatherKind, WEATHER_LABEL, worstHourBetween } from '../../lib/conditions/weather';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
+import { canOpenConversation } from '../../lib/chatPermissions';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -53,6 +54,8 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
   const availabilityHere = useStore((s) => s.eventAvailability[event.id]);
   const setEventAvailability = useStore((s) => s.setEventAvailability);
   const rescheduleEvent = useStore((s) => s.rescheduleEvent);
+  const companyJoinRequests = useStore((s) => s.companyJoinRequests);
+  const blockedUserIds = useStore((s) => s.blockedUserIds);
   const ensureConversation = useChatStore((s) => s.ensureEventGroupConversation);
   const sendRichMessage = useChatStore((s) => s.sendRichMessage);
 
@@ -124,11 +127,23 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
       title: event.title,
       participantUserIds: myGroup.members,
     });
+    const conv = useChatStore.getState().conversations.find((c) => c.id === conversationId);
+    if (!conv) return;
+    const perm = canOpenConversation(me, conv, { groups, companyJoinRequests, blockedUserIds });
+    if (!perm.canSend) {
+      toast.error(
+        perm.reasonIfLocked
+          ? t(perm.reasonIfLocked.el, perm.reasonIfLocked.en)
+          : t('Η συνομιλία είναι κλειδωμένη', 'Conversation is locked'),
+      );
+      return;
+    }
     const question = t(`Νέα ημερομηνία για «${event.title}»;`, `New date for “${event.title}”?`);
+    const dates = alternatives.map((s, i) => `${i + 1}. ${slotWhen(s.start, language)}`).join('\n');
     sendRichMessage({
       conversationId,
       senderId: me.id,
-      body: question,
+      body: `${question}\n${dates}`,
       type: 'poll',
       poll: {
         id: `poll_${Date.now()}`,

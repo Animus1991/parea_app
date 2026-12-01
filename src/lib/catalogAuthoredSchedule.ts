@@ -16,3 +16,16 @@ export function withFreshCatalogDates<T extends { id: string; date: string; time
 ): T[] {
   return refreshLiveCatalogDates(events, CATALOG_AUTHORED_SCHEDULE, now);
 }
+
+/** Keep an organizer-chosen date when rolling demo overlays would restore the seed. */
+export function preserveScheduleOverrides<T extends { id: string; date: string; time?: string; scheduleOverride?: boolean }>(
+  events: T[],
+  prior: T[],
+): T[] {
+  const priorById = new Map(prior.map((event) => [event.id, event]));
+  return events.map((event) => {
+    const saved = priorById.get(event.id);
+    if (!saved?.scheduleOverride) return event;
+    return { ...event, date: saved.date, time: saved.time, scheduleOverride: true };
+  });
+}
