@@ -38,6 +38,7 @@ import { DESKTOP_DOCK_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useWallUnreadCount } from '../../hooks/useWallUnreadCount';
 import { useLiveCatalogDates } from '../../hooks/useLiveCatalogDates';
 import { useEnsurePendingFeedbackNotification } from '../../hooks/useEnsurePendingFeedbackNotification';
+import { useConditionsAlerts } from '../../hooks/useConditionsAlerts';
 import { useNotificationsToggle } from '../../hooks/useNotificationsToggle';
 
 function useUnreadCount() {
@@ -491,6 +492,8 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
 export function AppShell({ children }: { children: ReactNode }) {
   useLiveCatalogDates();
   useEnsurePendingFeedbackNotification();
+  // Weather heads-up for your own plans in the next 48 hours, in the bell.
+  useConditionsAlerts();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { t } = useLanguage();
   const theme = useStore((s) => s.theme);

@@ -27,6 +27,7 @@ import { AppSelect } from '../common/AppSelect';
 import { computeMatchScore } from '../../lib/matching';
 import { NakamasGoing } from '../outings/NakamasGoing';
 import { EventConditionsSection } from '../conditions/EventConditionsSection';
+import { EventConditionsChip } from '../conditions/EventConditionsChip';
 import { RelatedEventsCarousel } from '../conditions/RelatedEventsCarousel';
 import { HikeRouteCard } from '../outings/HikeRouteCard';
 import { isDarkTheme } from '../../lib/themes';
@@ -191,6 +192,8 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
                -{event.groupDiscount.percentage}% {t('έκπτωση για', 'off for')} {event.groupDiscount.minSize}+ {t('άτομα', 'people')}
              </Badge>
           )}
+          {/* «Πριν πας» as a popup, right where the event's facts are; the full card is further down. */}
+          <EventConditionsChip event={event} labelled inPage />
           {event.minTrustTierAccess === '3_high_trust' && (
             <Badge variant="outline" icon={<ShieldCheck className="h-3 w-3" />}>{t('Πρόσβαση με επαλήθευση', 'Verified Access')}</Badge>
           )}

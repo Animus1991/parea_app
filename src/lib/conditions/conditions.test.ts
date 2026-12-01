@@ -1,7 +1,9 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import type { Event, Group } from '../../types';
 import { mockEvents } from '../../data/mockEvents';
-import { buildAdvice } from './advice';
+import { buildAdvice, rainDelayMinutes } from './advice';
+import { plannedAlerts } from './alerts';
+import { relatedEvents, relatedForEvent } from './related';
 import { attendanceChange, eventAttendance, markAttendanceSeen } from './attendance';
 import { prefersSlot, suggestSlots } from './reschedule';
 import { eventSetting } from './setting';
@@ -118,7 +120,19 @@ describe('advice', () => {
       start,
       travel: { minutes: 45, km: 18, mode: 'drive', source: 'estimate', trafficFactor: 1.6 },
     }).tips.map((t) => t.id);
-    expect(tips).toEqual(expect.arrayContaining(['umbrella', 'far_rain', 'leave_early']));
+    expect(tips).toEqual(expect.arrayContaining(['umbrella', 'rain_slow', 'leave_early']));
+  });
+
+  it('warns about rain where the person starts, even for a dry venue', () => {
+    const dry = hour('2026-12-05T19:00');
+    const wetHome = hour('2026-12-05T18:00', { rainChance: 75, rainMm: 1.5, code: 61 });
+    const travel = { minutes: 40, km: 20, mode: 'drive' as const, source: 'estimate' as const, trafficFactor: 1 };
+    const out = buildAdvice({ setting: 'indoor', hour: dry, start, travel, originHour: wetHome, leaveAt: new Date(2026, 11, 5, 18, 10) });
+    expect(out.tips.map((t) => t.id)).toEqual(expect.arrayContaining(['rain_start', 'rain_slow']));
+    expect(out.tips.find((t) => t.id === 'rain_start')?.el).toContain('18:10');
+    expect(rainDelayMinutes(travel, true)).toBe(5);
+    expect(rainDelayMinutes({ ...travel, minutes: 90 }, true)).toBe(15);
+    expect(rainDelayMinutes(travel, false)).toBe(0);
   });
 
   it('mentions sunset only when it gets dark during an outdoor event', () => {
@@ -175,5 +189,64 @@ describe('attendance', () => {
     expect(attendanceChange('e1', 4)).toEqual({ delta: 0, since: null });
     markAttendanceSeen('e1', 4, 1000);
     expect(attendanceChange('e1', 6)).toEqual({ delta: 2, since: 1000 });
+  });
+});
+
+describe('alerts', () => {
+  const now = new Date(2026, 11, 4, 10);
+  const hike = { ...(mockEvents.find((e) => e.id === 'e10') as Event), date: '2026-12-05', time: '08:30' };
+  const range = { start: new Date(2026, 11, 5, 8, 30), end: new Date(2026, 11, 5, 12, 30) };
+
+  it('warns about rain on an outdoor plan tomorrow, once', () => {
+    const f = forecastFrom(now, ['2026-12-05']);
+    const alerts = plannedAlerts([{ event: hike, range }], () => f, new Set(), now);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].el).toMatch(/^Αύριο 08:30 · .*Βροχή 90%/);
+    expect(plannedAlerts([{ event: hike, range }], () => f, new Set([alerts[0].key]), now)).toHaveLength(0);
+  });
+
+  it('stays quiet in calm weather, without a forecast, or beyond 48 hours', () => {
+    const calm = forecastFrom(now);
+    expect(plannedAlerts([{ event: hike, range }], () => calm, new Set(), now)).toHaveLength(0);
+    expect(plannedAlerts([{ event: hike, range }], () => null, new Set(), now)).toHaveLength(0);
+    const later = { start: new Date(2026, 11, 8, 8, 30), end: new Date(2026, 11, 8, 12) };
+    expect(plannedAlerts([{ event: hike, range: later }], () => forecastFrom(now, ['2026-12-08']), new Set(), now)).toHaveLength(0);
+  });
+});
+
+describe('related events', () => {
+  const base = { category: 'Hiking', tags: ['hiking'], description: '', duration: '2h', locationArea: 'Athens', lat: 37.98, lng: 23.73, isPaid: false, price: 0 } as unknown as Event;
+  const ev = (id: string, date: string, time: string, over: Partial<Event> = {}) => ({ ...base, id, title: id, date, time, ...over }) as Event;
+  const now = new Date(2026, 11, 1, 10);
+  const hike = ev('hike', '2026-12-05', '18:00'); // Saturday
+  const sameTimeHike = ev('clash', '2026-12-05', '18:30');
+  const theatre = ev('theatre', '2026-12-05', '19:00', { category: 'Theatre', tags: ['theatre'], title: 'Theatre night' });
+  const weekdayMorning = ev('morning', '2026-12-08', '09:00'); // Tuesday morning
+  const sunday = ev('sunday', '2026-12-06', '18:00');
+  const all = [hike, sameTimeHike, theatre, weekdayMorning, sunday];
+
+  it('normally never competes with the event and keeps to the person’s free time', () => {
+    const r = relatedForEvent(hike, all, { freeTime: ['weekends'], now });
+    expect(r.sameTime).toEqual([]);
+    const ids = r.other.map((e) => e.id);
+    expect(ids).toEqual(['sunday']);
+  });
+
+  it('never suggests a time the person is busy', () => {
+    const busy = [{ start: new Date(2026, 11, 6, 17), end: new Date(2026, 11, 6, 22) }];
+    expect(relatedForEvent(hike, all, { busy, now }).other.map((e) => e.id)).not.toContain('sunday');
+  });
+
+  it('when cancelled, puts what else is on at the same day and time first', () => {
+    const cancelled = { ...hike, status: 'cancelled' as const };
+    const r = relatedForEvent(cancelled, all, { now, freeTime: ['weekends'] });
+    expect(r.sameTime.map((e) => e.id)).toEqual(expect.arrayContaining(['clash', 'theatre']));
+    expect(r.other.map((e) => e.id)).toEqual(['sunday']);
+  });
+
+  it('when likely rained off, the same-time list is indoors only', () => {
+    const r = relatedForEvent(hike, all, { now, mode: 'at_risk' });
+    expect(r.sameTime.map((e) => e.id)).toEqual(['theatre']);
+    expect(relatedEvents(hike, all, [], now, 8, true)[0].id).toBe('theatre');
   });
 });

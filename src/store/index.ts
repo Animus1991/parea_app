@@ -236,6 +236,11 @@ interface AppState extends OutingsSlice {
   createEvent: (event: Partial<Event> & { title: string }) => void;
   updateEvent: (eventId: string, patch: Partial<Event>) => void;
   cancelEvent: (eventId: string) => void;
+  /** Organizer moves a cancelled or rained-off event to a new slot; its groups are asked to confirm again. */
+  rescheduleEvent: (eventId: string, date: string, time: string) => void;
+  /** When each person says they could make a new date for this event (weekends, weekday evenings, weekday mornings). */
+  eventAvailability: Record<string, Record<string, string[]>>;
+  setEventAvailability: (eventId: string, userId: string, slots: string[]) => void;
   archiveEvent: (eventId: string) => void;
   publishMeetingPoint: (groupId: string, meetingPoint: string) => void;
   sendGroupAnnouncement: (groupId: string, textEl: string, textEn: string) => void;
@@ -1111,9 +1116,9 @@ export const useStore = create<AppState>()(
     for (let i = 0; i < memberIds.length; i++) {
       get().addNotification({
         id: `n_cancel_${stamp}_${i}`,
-        type: 'group',
-        messageGr: 'Η εκδήλωση ακυρώθηκε. Δες τα σχέδιά σου για εναλλακτικές.',
-        messageEn: 'The event was cancelled. Check My plans for alternatives.',
+        type: 'conditions',
+        messageGr: 'Η εκδήλωση ακυρώθηκε. Δες τις καλύτερες νέες ημερομηνίες και πες πότε μπορείς.',
+        messageEn: 'The event was cancelled. See the best new dates and say when you can make it.',
         timeGr: 'μόλις τώρα',
         timeEn: 'just now',
         read: false,
@@ -1122,6 +1127,42 @@ export const useStore = create<AppState>()(
       });
     }
   },
+
+  rescheduleEvent: (eventId, date, time) => {
+    const event = get().events.find((e) => e.id === eventId);
+    if (!event) return;
+    const memberIds = Array.from(new Set(get().groups.filter((g) => g.eventId === eventId).flatMap((g) => g.members)));
+    set((state) => ({
+      events: state.events.map((e) => (e.id === eventId ? { ...e, date, time, status: 'active' as const } : e)),
+      // Everyone confirms the new date again; nobody is silently moved.
+      groups: state.groups.map((g) => (g.eventId === eventId && g.status === 'cancelled' ? { ...g, status: 'pending' as const } : g)),
+      eventsSource: 'mixed',
+    }));
+    void updateEventOnApi(eventId, { date, time, status: 'active' }).catch(() => undefined);
+    const stamp = Date.now();
+    memberIds.forEach((uid, i) =>
+      get().addNotification({
+        id: `n_resched_${stamp}_${i}`,
+        type: 'conditions',
+        messageGr: `Νέα ημερομηνία για «${event.title}»: ${date} ${time}. Δες αν σου ταιριάζει.`,
+        messageEn: `New date for “${event.title}”: ${date} ${time}. Check that it suits you.`,
+        timeGr: 'μόλις τώρα',
+        timeEn: 'just now',
+        read: false,
+        eventId,
+        forUserId: uid,
+      }),
+    );
+  },
+
+  eventAvailability: {},
+  setEventAvailability: (eventId, userId, slots) =>
+    set((state) => ({
+      eventAvailability: {
+        ...state.eventAvailability,
+        [eventId]: { ...(state.eventAvailability[eventId] ?? {}), [userId]: slots },
+      },
+    })),
 
   archiveEvent: (eventId) =>
     set((state) => ({
@@ -2335,6 +2376,7 @@ export const useStore = create<AppState>()(
         recentSearches: state.recentSearches,
         lastResumePath: state.lastResumePath,
         commitmentHolds: state.commitmentHolds,
+        eventAvailability: state.eventAvailability,
         companyRequests: state.companyRequests,
         companyRequestPreferences: state.companyRequestPreferences,
         companyJoinRequests: state.companyJoinRequests,

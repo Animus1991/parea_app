@@ -49,7 +49,9 @@ export function meteoFixture(now: Date, rainy: Record<string, { from: number; to
 
 /** Serve the fixture for every Open-Meteo request of this context. `rainy` can change between navigations. */
 export async function mockOpenMeteo(ctx: BrowserContext | Page, rainy: () => Record<string, { from: number; to: number; chance: number; code: number }> = () => ({})) {
-  await ctx.route('https://api.open-meteo.com/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(meteoFixture(new Date(), rainy())) }),
-  );
+  const serve = (route: Parameters<Parameters<BrowserContext['route']>[1]>[0]) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(meteoFixture(new Date(), rainy())) });
+  // The app asks our server first (/api/forecast), then Open-Meteo directly: both get the fixture.
+  await ctx.route('**/api/forecast?**', serve);
+  await ctx.route('https://api.open-meteo.com/**', serve);
 }

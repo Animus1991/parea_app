@@ -38,6 +38,8 @@ import {
   translateEventTag,
 } from "../../lib/eventDisplay";
 import { eventCoverUrl } from "../../lib/eventCover";
+import { EventConditionsChip } from "../conditions/EventConditionsChip";
+import { useUIStore } from "../../store/uiStore";
 import { eventTagPath, eventTagSlug } from "../../lib/eventTags";
 import { isDarkTheme } from "../../lib/themes";
 import { getEventGroupProgress } from "../../lib/groupUtils";
@@ -119,6 +121,7 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
   const groupProgress = getEventGroupProgress(event, groups);
   const matchingPreview = getMatchingPreview(event, groups, users, currentUser);
   const [imgError, setImgError] = useState(false);
+  const cardConditions = useUIStore((st) => st.cardConditions);
   const thisEventPending = useStore((s) => {
     void s.feedbackSubmitted;
     void s.groups;
@@ -452,6 +455,13 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
             {day}
           </span>
         </div>
+
+        {/* That evening's forecast under the date; a tap opens «Πριν πας». Settings › «Πριν πας στις κάρτες». */}
+        {cardConditions !== 'off' && (
+          <div className="absolute left-3 top-[3.25rem] z-10 @[20rem]:top-[3.75rem]">
+            <EventConditionsChip event={event} tone="photo" withinDays={16} requireForecast={cardConditions === 'forecast'} />
+          </div>
+        )}
 
         {/* Action buttons — top right, same 44×44 frames */}
         <div className="absolute top-3 right-3 z-10 flex gap-2">

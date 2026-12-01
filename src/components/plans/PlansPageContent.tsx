@@ -238,7 +238,7 @@ export default function PlansPageContent() {
                   )}
                   {/* That evening's forecast; a tap opens «Πριν πας». */}
                   <div className="absolute top-2 right-2 z-10">
-                    <EventConditionsChip event={event} tone="photo" />
+                    <EventConditionsChip event={event} tone="photo" withinDays={16} />
                   </div>
                 </>
               }
