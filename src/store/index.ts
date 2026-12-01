@@ -476,10 +476,17 @@ export const useStore = create<AppState>()(
   eventsSource: 'mock',
   hydrateEventsFromApi: (apiEvents) =>
     set((state) => {
-      const apiIds = new Set(apiEvents.map((e) => e.id));
+      // Demo ids follow this device's rolling schedule, as at start-up, so the
+      // same event never shows one date on Plans and another on its own page.
+      const live = withFreshMiniOutingDates(
+        coerceAuthoredSeasonToLive(withFreshCatalogDates(apiEvents)),
+        new Date(),
+        lockedMiniOutingFixtureIds(state.groups, seedGroups()),
+      );
+      const apiIds = new Set(live.map((e) => e.id));
       const extras = state.events.filter((e) => !apiIds.has(e.id));
       return {
-        events: extras.length ? [...apiEvents, ...extras] : apiEvents,
+        events: extras.length ? [...live, ...extras] : live,
         eventsSource: extras.length ? 'mixed' : 'api',
         eventsLoading: false,
       };
