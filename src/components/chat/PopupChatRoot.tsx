@@ -112,7 +112,7 @@ export function PopupChatRoot() {
         <>
           <button
             type="button"
-            className="fixed inset-0 z-[105] bg-black/40 md:bg-black/20"
+            className="fixed inset-0 z-modal-scrim bg-black/40 md:bg-black/20"
             aria-label={t('Κλείσιμο εισερχομένων', 'Close inbox overlay')}
             onClick={() => setInboxOpen(false)}
           />

@@ -49,6 +49,8 @@
   --z-banner: 80;
   --z-topnav: 90;
   --z-modal: 100;
+  /* Dims open chat popups while the inbox (z-modal-high) is on top. */
+  --z-modal-scrim: 105;
   --z-modal-high: 110;
   --z-fullscreen: 120;
   --z-palette: 130;
@@ -813,6 +815,7 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
 @utility z-banner { z-index: var(--z-banner); }
 @utility z-topnav { z-index: var(--z-topnav); }
 @utility z-modal { z-index: var(--z-modal); }
+@utility z-modal-scrim { z-index: var(--z-modal-scrim); }
 @utility z-modal-high { z-index: var(--z-modal-high); }
 @utility z-fullscreen { z-index: var(--z-fullscreen); }
 @utility z-palette { z-index: var(--z-palette); }
