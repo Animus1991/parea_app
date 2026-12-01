@@ -151,12 +151,12 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     await expect(dialog.getByRole('button', { name: 'Άνοιγμα εκδήλωσης' })).toBeVisible();
   });
 
-  test('discovery cards show the forecast for the next 7 days only, under the date', async ({ page }) => {
+  test('discovery cards show a chip only where a forecast exists, under the date', async ({ page }) => {
     await mockOpenMeteo(page);
     await enterDemoGuest(page);
     const chips = page.locator('#main-content [data-conditions-chip]');
     await expect(chips.first()).toBeVisible();
-    // Every chip on a card belongs to an event within a week.
+    // By default a card shows the chip only when there is a forecast for it (up to 16 days ahead).
     const ok = await chips.evaluateAll((els) =>
       els.every((el) => /°/.test(el.textContent || '') && (el.getAttribute('aria-label') || '').startsWith('Πριν πας')),
     );
@@ -209,5 +209,66 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     for (const href of await links.evaluateAll((els) => els.map((a) => a.getAttribute('href')))) {
       expect(href).not.toBe('/events/e10');
     }
+  });
+
+  test('when an event is cancelled, the foot of the page shows same-time events first, then the rest', async ({ page }) => {
+    await mockOpenMeteo(page);
+    await enterDemoGuest(page);
+    await page.goto('/plans');
+    await expect(page.locator('#main-content')).toBeVisible();
+    // Any upcoming event that has another one on the same day, within two hours, outside the guest's own plans.
+    const pick = await page.evaluate(() => {
+      const state = JSON.parse(localStorage.getItem('nakamas-store-v1') || '{}').state || {};
+      const me = state.currentUserId;
+      const mine = new Set(
+        (state.groups || [])
+          .filter((g: { members: string[]; status: string }) => g.members.includes(me) && g.status !== 'cancelled')
+          .map((g: { eventId: string }) => g.eventId),
+      );
+      type E = { id: string; date: string; time: string; status?: string; isOnline?: boolean };
+      const at = (e: E) => new Date(`${e.date}T${e.time}`).getTime();
+      const live = (state.events as E[]).filter((e) => e.status !== 'cancelled' && at(e) > Date.now() + 86_400_000);
+      // Keep clear of the guest's own plans: the carousel never offers anything that clashes with them.
+      const planned = live.filter((e) => mine.has(e.id)).map(at);
+      const free = live.filter((e) => !mine.has(e.id) && planned.every((t) => Math.abs(t - at(e)) > 5 * 3_600_000));
+      for (const e of free) {
+        const peer = free.find((o) => o.id !== e.id && o.date === e.date && Math.abs(at(o) - at(e)) <= 2 * 3_600_000);
+        if (peer) return { id: e.id, date: e.date };
+      }
+      return null;
+    });
+    expect(pick, 'the demo catalogue has two events at the same day and time').not.toBeNull();
+    const { id, date } = pick!;
+    await page.evaluate((eventId) => {
+      const k = 'nakamas-store-v1';
+      const d = JSON.parse(localStorage.getItem(k) || '{}');
+      d.state.events = d.state.events.map((e: { id: string }) => (e.id === eventId ? { ...e, status: 'cancelled' } : e));
+      localStorage.setItem(k, JSON.stringify(d));
+    }, id);
+    await page.route('**/api/events', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.events = json.events.map((e: { id: string }) => (e.id === id ? { ...e, status: 'cancelled' } : e));
+      await route.fulfill({ response, json });
+    });
+    await page.goto(`/events/${id}`);
+    const rails = page.locator('[data-related-events]');
+    await rails.first().scrollIntoViewIfNeeded();
+    await expect(rails).toHaveCount(2);
+    expect(await rails.evaluateAll((els) => els.map((el) => el.getAttribute('data-related-events')))).toEqual(['related-same-time', 'related-other']);
+    await expect(rails.first().getByRole('heading')).toHaveText('Την ίδια μέρα και ώρα, αντί γι’ αυτή');
+    const dates = await page.evaluate(() => {
+      const state = JSON.parse(localStorage.getItem('nakamas-store-v1') || '{}').state || {};
+      return Object.fromEntries((state.events || []).map((e: { id: string; date: string }) => [e.id, e.date]));
+    });
+    const ids = async (n: number) =>
+      (await rails.nth(n).getByRole('link').evaluateAll((els) => els.map((a) => a.getAttribute('href') || ''))).map((h) => h.replace('/events/', ''));
+    const same = await ids(0);
+    expect(same.length).toBeGreaterThan(0);
+    for (const x of same) expect(dates[x]).toBe(date);
+    const other = await ids(1);
+    expect(other).not.toContain(id);
+    for (const x of other) expect(same).not.toContain(x);
+
   });
 });
