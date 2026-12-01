@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import {
   Search,
   MessageSquare,
@@ -8,13 +9,17 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../store';
 import { useLanguage } from '../../lib/i18n';
+import { countNoun } from '../../lib/plural';
 import { usePageContrast } from '../../hooks/usePageContrast';
 import { useChatStore } from '../../store/chatStore';
+import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
 import { EmptyState } from '../common/EmptyState';
 import { cn } from '../../lib/utils';
 import { INBOX_TYPO } from '../../lib/typographyTokens';
-import { isBefore, parseISO } from 'date-fns';
 import type { Conversation } from '../../types/chat';
+import { isEventPast } from '../../lib/eventDisplay';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
+import { useInboxConversations } from '../../hooks/useInboxConversations';
 
 type InboxTab = 'messages' | 'notifications';
 
@@ -38,26 +43,26 @@ export default function InboxPageContent() {
   const groups = useStore((s) => s.groups);
   const events = useStore((s) => s.events);
   const currentUser = useStore((s) => s.currentUser);
-  const notifications = useStore((s) => s.notifications);
+  const rawNotifications = useStore((s) => s.notifications);
+  const notifications = rawNotifications.filter((n) => !n.forUserId || n.forUserId === currentUser?.id);
   const conversations = useChatStore((s) => s.conversations);
-  const openConversation = useChatStore((s) => s.openConversation);
+  const inboxConversations = useInboxConversations();
+  const openConversation = useFittedOpenConversation();
   const setInboxOpen = useChatStore((s) => s.setInboxOpen);
+  const ensureEventGroupConversation = useChatStore((s) => s.ensureEventGroupConversation);
+  const isDesktop = useMediaQuery('(min-width: 768px)');
 
   const [activeTab, setActiveTab] = useState<InboxTab>('messages');
   const [search, setSearch] = useState('');
   const [chatFilter, setChatFilter] = useState<'active' | 'past'>('active');
+  const [chatLimit, setChatLimit] = useState(12);
 
   /** Page density of the same chatStore truth the popup inbox uses. */
   const inboxRows = useMemo((): InboxRow[] => {
     if (!currentUser) return [];
     const now = new Date();
 
-    const fromConversations: InboxRow[] = conversations
-      .filter(
-        (c) =>
-          c.status !== 'archived' &&
-          (c.participantUserIds.includes(currentUser.id) || c.type === 'support'),
-      )
+    return inboxConversations
       .map((c: Conversation) => {
         const group = c.groupId ? groups.find((g) => g.id === c.groupId) : undefined;
         const event = c.eventId
@@ -65,9 +70,8 @@ export default function InboxPageContent() {
           : group
             ? events.find((e) => e.id === group.eventId)
             : undefined;
-        const eventDate = event?.date ? parseISO(event.date) : null;
-        const isPast =
-          c.status === 'expired' || (eventDate ? isBefore(eventDate, now) : false);
+        // Date and time: tonight's chat is not «past» from midnight on.
+        const isPast = c.status === 'expired' || (event?.date ? isEventPast(event, now) : false);
 
         return {
           key: c.id,
@@ -83,34 +87,7 @@ export default function InboxPageContent() {
         };
       });
 
-    // Legacy groups without a chatStore conversation yet (pre-bridge memberships).
-    const coveredGroupIds = new Set(
-      fromConversations.map((r) => r.groupId).filter(Boolean) as string[],
-    );
-    const legacyGroups: InboxRow[] = groups
-      .filter((g) => g.members.includes(currentUser.id) && !coveredGroupIds.has(g.id))
-      .map((g) => {
-        const event = events.find((e) => e.id === g.eventId);
-        const eventDate = event?.date ? parseISO(event.date) : null;
-        const isPast = eventDate ? isBefore(eventDate, now) : false;
-        return {
-          key: `group_${g.id}`,
-          title: event?.title ?? t('Nakamas Εκδήλωσης', 'Event Nakamas'),
-          imageUrl: event?.imageUrl,
-          previewEl: 'Πατήστε για συνομιλία',
-          previewEn: 'Tap to open chat',
-          unread: 0,
-          members: g.members.length,
-          isPast,
-          groupId: g.id,
-          conversationId: `conv_${g.id}`,
-        };
-      });
-
-    return [...fromConversations, ...legacyGroups].sort(
-      (a, b) => Number(b.unread > 0) - Number(a.unread > 0),
-    );
-  }, [conversations, groups, events, currentUser, t]);
+  }, [inboxConversations, groups, events, currentUser, t]);
 
   const filteredChats = useMemo(() => {
     return inboxRows.filter((c) => {
@@ -121,21 +98,49 @@ export default function InboxPageContent() {
   }, [inboxRows, chatFilter, search]);
 
   const openRow = (row: InboxRow) => {
-    if (row.groupId) {
+    const conversation = conversations.find((c) => c.id === row.conversationId);
+    const isLegacyGroup = Boolean(row.groupId) && !conversation;
+    const isEventGroupThread = conversation?.type === 'event_group' || isLegacyGroup;
+
+    // Phone: the group workspace is the full /chat/:id page. Web: same popup
+    // as DMs/support — the hat inbox already opened every thread that way.
+    if (row.groupId && isEventGroupThread && !isDesktop) {
       navigate(`/chat/${row.groupId}`);
       return;
     }
+
+    if (isLegacyGroup) {
+      const group = groups.find((g) => g.id === row.groupId);
+      const event = events.find((e) => e.id === group?.eventId);
+      if (group && event) {
+        ensureEventGroupConversation({
+          groupId: group.id,
+          eventId: event.id,
+          title: event.title,
+          participantUserIds: group.members,
+          meetingPoint: group.meetingPoint,
+          openWindow: true,
+        });
+        setInboxOpen(false);
+        return;
+      }
+    }
+
     setInboxOpen(false);
     openConversation(row.conversationId);
   };
 
   const unreadNotifications = notifications.filter((n) => !n.read).length;
+  const unreadPreview = useMemo(
+    () => notifications.filter((n) => !n.read).slice(0, 5),
+    [notifications],
+  );
 
   return (
     <div className="w-full max-w-full min-w-0 flex flex-col relative animate-in fade-in duration-500">
       <div className="shrink-0 mb-4">
         <h1 className={cn(INBOX_TYPO.pageTitle, p.head)}>
-          {t('Μηνύματα', 'Messages')}
+          {t('Συνομιλίες', 'Chats')}
         </h1>
         <p className={cn(INBOX_TYPO.pageSub, 'mt-1', p.sub)}>
           {t('Συνομιλίες ομάδων & ειδοποιήσεις', 'Group conversations & notifications')}
@@ -145,7 +150,7 @@ export default function InboxPageContent() {
           role="tablist"
           aria-label={t('Μηνύματα και ειδοποιήσεις', 'Messages and notifications')}
           className={cn(
-            'mt-4 flex h-11 rounded-2xl border p-1 shadow-soft',
+            'mt-4 flex h-9 rounded-xl border p-0.5 shadow-soft',
             p.isDark ? 'bg-[hsl(220_16%_16%)] border-[hsl(220_13%_22%)]' : 'bg-gray-50 border-gray-100',
           )}
         >
@@ -155,7 +160,7 @@ export default function InboxPageContent() {
             aria-selected={activeTab === 'messages'}
             onClick={() => setActiveTab('messages')}
             className={cn(
-              'flex-1 rounded-xl transition-all flex items-center justify-center gap-2 min-h-10',
+              'flex-1 rounded-lg transition-all flex items-center justify-center gap-1.5 min-h-8',
               INBOX_TYPO.tab,
               activeTab === 'messages'
                 ? p.isDark
@@ -164,7 +169,7 @@ export default function InboxPageContent() {
                 : p.muted,
             )}
           >
-            <MessageSquare className="w-4 h-4" aria-hidden /> {t('Μηνύματα', 'Messages')}
+            <MessageSquare className="w-3.5 h-3.5" aria-hidden /> {t('Συνομιλίες', 'Chats')}
           </button>
           <button
             type="button"
@@ -172,7 +177,7 @@ export default function InboxPageContent() {
             aria-selected={activeTab === 'notifications'}
             onClick={() => setActiveTab('notifications')}
             className={cn(
-              'flex-1 rounded-xl transition-all flex items-center justify-center gap-2 min-h-10',
+              'flex-1 rounded-lg transition-all flex items-center justify-center gap-1.5 min-h-8',
               INBOX_TYPO.tab,
               activeTab === 'notifications'
                 ? p.isDark
@@ -181,9 +186,9 @@ export default function InboxPageContent() {
                 : p.muted,
             )}
           >
-            <Bell className="w-4 h-4" aria-hidden /> {t('Ειδοποιήσεις', 'Notifications')}
+            <Bell className="w-3.5 h-3.5" aria-hidden /> {t('Ειδοποιήσεις', 'Notifications')}
             {unreadNotifications > 0 && (
-              <span className={cn('bg-cyan-600 text-white px-1.5 py-0.5 rounded-full min-w-[18px]', INBOX_TYPO.badge)}>
+              <span className={cn('bg-cyan-600 text-white px-1.5 py-0.5 rounded-full min-w-[16px]', INBOX_TYPO.badge)}>
                 {unreadNotifications}
               </span>
             )}
@@ -233,6 +238,7 @@ export default function InboxPageContent() {
           <div className={cn('rounded-2xl border shadow-soft overflow-hidden', p.cardSurface, p.borderB)}>
             {filteredChats.length === 0 ? (
               <EmptyState
+                character="crew"
                 icon={MessageSquare}
                 title={
                   search
@@ -241,34 +247,31 @@ export default function InboxPageContent() {
                       ? t('Δεν υπάρχουν παλαιότερες συνομιλίες', 'No past conversations')
                       : t('Δεν υπάρχουν συνομιλίες', 'No conversations')
                 }
-                description={
-                  search
-                    ? t('Δοκιμάστε άλλο όρο ή καθαρίστε την αναζήτηση.', 'Try another term or clear the search.')
-                    : chatFilter === 'past'
-                      ? t('Οι ολοκληρωμένες συνομιλίες εμφανίζονται εδώ.', 'Completed conversations appear here.')
-                      : t(
-                          'Οι συνομιλίες ομάδας εμφανίζονται εδώ μετά από αποδοχή.',
-                          'Group chats appear here after you accept a join.',
-                        )
-                }
+                description={!search && chatFilter !== 'past' ? t('Οι συνομιλίες ομάδας εμφανίζονται εδώ μετά από αποδοχή.', 'Group chats appear here after you accept a join.') : undefined}
                 actionLabel={
                   search
                     ? t('Καθαρισμός αναζήτησης', 'Clear search')
                     : chatFilter === 'past'
                       ? t('Εμφάνιση ενεργών', 'Show active')
-                      : t('Αναζήτηση Εκδηλώσεων', 'Browse Events')
+                      : t('Βρες Nakamas', 'Find Nakamas')
                 }
                 onAction={
                   search
                     ? () => setSearch('')
                     : chatFilter === 'past'
                       ? () => setChatFilter('active')
-                      : () => navigate('/')
+                      : () => navigate('/buddy-seek')
+                }
+                secondaryLabel={
+                  !search && chatFilter !== 'past' ? t('Εξερεύνηση', 'Explore') : undefined
+                }
+                onSecondary={
+                  !search && chatFilter !== 'past' ? () => navigate('/') : undefined
                 }
               />
             ) : (
               <div className={cn('divide-y', p.isDark ? 'divide-white/5' : 'divide-gray-100')}>
-                {filteredChats.map((chat) => (
+                {filteredChats.slice(0, chatLimit).map((chat) => (
                   <button
                     key={chat.key}
                     type="button"
@@ -279,24 +282,18 @@ export default function InboxPageContent() {
                     )}
                   >
                     <div className="relative shrink-0">
-                      {chat.imageUrl ? (
-                        <img
-                          src={chat.imageUrl}
-                          alt=""
-                          className="w-12 h-12 rounded-full object-cover border-2 border-white/20"
-                        />
-                      ) : (
-                        <div
-                          className={cn(
-                            'w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg text-white',
-                            p.isDark
-                              ? 'bg-gradient-to-br from-cyan-600 to-blue-700'
-                              : 'bg-gradient-to-br from-cyan-400 to-blue-500',
-                          )}
-                        >
-                          {chat.title.charAt(0)}
-                        </div>
-                      )}
+                      {/* Photo, or the first letters when there is none or it fails to load. */}
+                      <div
+                        className={cn(
+                          'w-12 h-12 overflow-hidden rounded-full flex items-center justify-center font-bold text-base text-white',
+                          chat.imageUrl && 'border-2 border-white/20',
+                          p.isDark
+                            ? 'bg-gradient-to-br from-cyan-600 to-blue-700'
+                            : 'bg-gradient-to-br from-cyan-400 to-blue-500',
+                        )}
+                      >
+                        <PhotoOrInitials src={chat.imageUrl} name={chat.title} />
+                      </div>
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -318,12 +315,23 @@ export default function InboxPageContent() {
                       </p>
                     </div>
                     {chat.unread > 0 && (
-                      <span className={cn('bg-brand text-white min-w-[20px] h-5 flex items-center justify-center rounded-full shrink-0 shadow-soft', INBOX_TYPO.unread)}>
+                      <span className={cn('bg-brand text-brand-fg min-w-[20px] h-5 flex items-center justify-center rounded-full shrink-0 shadow-soft', INBOX_TYPO.unread)}>
                         {chat.unread}
                       </span>
                     )}
                   </button>
                 ))}
+                {filteredChats.length > chatLimit && (
+                  <div className="flex justify-center p-3">
+                    <button
+                      type="button"
+                      onClick={() => setChatLimit((n) => n + 12)}
+                      className="min-h-8 rounded-full border border-border bg-surface-raised px-4 text-xs font-bold text-ink hover:border-border-strong"
+                    >
+                      {t(`Περισσότερες συνομιλίες (${filteredChats.length - chatLimit})`, `More conversations (${filteredChats.length - chatLimit})`)}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -331,26 +339,62 @@ export default function InboxPageContent() {
       )}
 
       {activeTab === 'notifications' && (
-        <div
-          className={cn(
-            'rounded-2xl border shadow-soft p-5 text-center flex flex-col items-center',
-            p.cardSurface,
-            p.borderB,
+        <div className={cn('rounded-2xl border shadow-soft overflow-hidden', p.cardSurface, p.borderB)}>
+          {unreadPreview.length === 0 ? (
+            <div className="p-5 text-center flex flex-col items-center">
+              <CircleDashed className={cn('w-10 h-10 mb-3 opacity-40', p.muted)} />
+              <h3 className={cn('font-bold text-sm mb-2', p.head)}>
+                {t('Τα είδες όλα', "You're all caught up")}
+              </h3>
+              <button
+                type="button"
+                onClick={() => navigate('/notifications')}
+                className={cn('mt-2 px-4 py-1.5 min-h-8 rounded-full bg-cyan-600 hover:bg-cyan-700 text-white shadow-soft', INBOX_TYPO.cta)}
+              >
+                {t('Όλες οι ειδοποιήσεις', 'All Notifications')}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/buddy-seek')}
+                className={cn('mt-2 text-xs font-bold underline underline-offset-2', p.muted)}
+              >
+                {t('Βρες Nakamas', 'Find Nakamas')}
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className={cn('px-4 py-3 border-b flex items-center justify-between', p.borderB)}>
+                <h3 className={cn('font-bold text-sm', p.head)}>
+                  {t(countNoun(unreadNotifications, 'νέα', 'νέες'), `${unreadNotifications} new`)}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => navigate('/notifications')}
+                  className={cn('text-xs font-bold underline underline-offset-2', p.muted)}
+                >
+                  {t('Όλες', 'All')}
+                </button>
+              </div>
+              <ul className={cn('divide-y', p.isDark ? 'divide-white/5' : 'divide-gray-100')}>
+                {unreadPreview.map((n) => (
+                  <li key={n.id}>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/notifications')}
+                      className="w-full text-left px-4 py-3 min-h-12 hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors"
+                    >
+                      <span className={cn('block text-sm font-bold line-clamp-2', p.head)}>
+                        {t(n.messageGr ?? '', n.messageEn ?? '')}
+                      </span>
+                      <span className={cn('block text-2xs font-medium mt-0.5', p.muted)}>
+                        {t(n.timeGr ?? '', n.timeEn ?? '')}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
-        >
-          <CircleDashed className={cn('w-10 h-10 mb-3 opacity-40', p.muted)} />
-          <h3 className={cn('font-bold text-sm mb-2', p.head)}>
-            {unreadNotifications > 0
-              ? t(`${unreadNotifications} νέες ειδοποιήσεις`, `${unreadNotifications} new notifications`)
-              : t('Είστε ενημερωμένοι', "You're all caught up")}
-          </h3>
-          <button
-            type="button"
-            onClick={() => navigate('/notifications')}
-            className={cn('mt-2 px-5 py-2.5 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white shadow-soft', INBOX_TYPO.cta)}
-          >
-            {t('Όλες οι Ειδοποιήσεις', 'All Notifications')}
-          </button>
         </div>
       )}
     </div>

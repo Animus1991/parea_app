@@ -1,5 +1,4 @@
-import { format, isSameDay } from 'date-fns';
-import { el as elLocale, enUS } from 'date-fns/locale';
+import { isSameDay } from 'date-fns';
 import { motion } from 'motion/react';
 import { MapPin, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -7,6 +6,8 @@ import { useLanguage } from '../../lib/i18n';
 import { usePageContrast } from '../../hooks/usePageContrast';
 import { cn } from '../../lib/utils';
 import type { CalendarEventWithDate } from '../../hooks/useUserCalendarEvents';
+import { formatLocationArea } from '../../lib/eventDisplay';
+import { formatLongDay } from '../../lib/dateLocale';
 
 export interface CalendarHourlyScheduleProps {
   day: Date;
@@ -40,15 +41,15 @@ export function CalendarHourlySchedule({ day, events, onClose }: CalendarHourlyS
       >
         <div className={cn('p-5 flex items-center justify-between border-b', p.borderB)}>
           <div>
-            <h3 className={cn('font-bold text-sm md:text-base', p.head)}>{format(day, 'd MMMM yyyy', { locale: language === 'el' ? elLocale : enUS })}</h3>
-            <p className={cn('text-xs font-bold uppercase tracking-widest', p.muted)}>
+            <h3 className={cn('font-bold text-sm md:text-base', p.head)}>{formatLongDay(day, language)}</h3>
+            <p className={cn('text-xs font-bold tracking-widest', p.muted)}>
               {tu('Ημερήσιο Πρόγραμμα', 'Daily Schedule')}
             </p>
           </div>
           <button
             type="button"
             className={cn(
-              'p-2 rounded-2xl transition-colors min-h-11 min-w-11 flex items-center justify-center',
+              'p-2 rounded-2xl transition-colors min-h-8 min-w-8 flex items-center justify-center',
               p.isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-gray-100 hover:bg-gray-200',
             )}
             onClick={onClose}
@@ -71,7 +72,7 @@ export function CalendarHourlySchedule({ day, events, onClose }: CalendarHourlyS
               <div key={hour} className="flex gap-4">
                 <div
                   className={cn(
-                    'w-11 shrink-0 text-right text-xs font-bold uppercase tracking-wider py-2',
+                    'w-11 shrink-0 text-right text-xs font-bold tracking-wider py-2',
                     p.muted,
                   )}
                 >
@@ -94,7 +95,7 @@ export function CalendarHourlySchedule({ day, events, onClose }: CalendarHourlyS
                       <p className={cn('text-sm font-bold', p.head)}>{ev.title}</p>
                       <p className={cn('text-xs flex items-center gap-1 mt-1', p.muted)}>
                         <MapPin className="w-3 h-3" />
-                        {ev.locationArea}
+                        {formatLocationArea(ev.locationArea, language)}
                       </p>
                     </button>
                   ))}

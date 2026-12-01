@@ -1,84 +1,92 @@
-﻿import React, { ReactNode, useEffect, useState } from 'react';
+﻿import React, { ReactNode, Suspense, lazy, useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useUIStore } from '../../store/uiStore';
-import { Toaster } from 'sonner';
+import { Toaster, toast } from 'sonner';
+import { STORAGE_FULL_EVENT } from '../../lib/safeStorage';
 import {
   Compass, CalendarCheck, ShieldCheck, Menu, Bell,
-  Grid, TrendingUp, Bookmark, History, Flag,
-  Users, UserPlus, Settings, HelpCircle, Plus, User, X, MapPin, Calendar, PlusSquare, CreditCard, BadgeCheck, Terminal, Search, MessageSquare,
+  Grid, Hash, TrendingUp, Bookmark, History, Flag, Library,
+  Users, UserPlus, Settings, HelpCircle, Plus, User, X, MapPin, Calendar, PlusSquare, CreditCard, BadgeCheck, Terminal, Search, MessageSquare, Newspaper,
   Trophy, Zap, ChevronsLeft, ChevronsRight, ChevronDown, BookOpen
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useStore } from '../../store';
 import { useThemeStyles } from '../../hooks/useThemeStyles';
 import { UserMenu } from './UserMenu';
-import { PlansFormingSidebar } from '../buddySeek/PlansFormingSidebar';
-import { PlansFormingSidebarReopenTab } from '../buddySeek/PlansFormingSidebar';
+import { PlansFormingSidebarReopenTab } from '../buddySeek/PlansFormingSidebarReopenTab';
 import { isPlansRailRoute } from '../../lib/plansFormingRail';
 import { pageTitleForPath } from '../../lib/pageTitle';
 import { tierLabelEl, tierLabelEn } from '../../lib/trust';
-import { PlansFormingBottomSheet } from '../buddySeek/PlansFormingBottomSheet';
-import { PlansFormingMobileFab } from '../buddySeek/PlansFormingMobileFab';
+import { PlansFormingSheetGate } from '../buddySeek/PlansFormingSheetGate';
+import { PlansFormingHeaderButton, PlansFormingMobileFab } from '../buddySeek/PlansFormingMobileFab';
 import { MobileDock } from './MobileDock';
+import { BottomNav } from './BottomNav';
 import { prefetchPath } from '../../lib/routeLoaders';
 import { PopupChatRoot } from '../chat/PopupChatRoot';
 import { DemoModeBanner } from '../common/DemoModeBanner';
 import { useRealtimeChat } from '../../hooks/useRealtimeChat';
 import { useFirebaseAuth } from '../../hooks/useFirebaseAuth';
 import { CopilotLauncher } from '../copilot/CopilotLauncher';
-import { CopilotPanel } from '../copilot/CopilotPanel';
 import { useCopilotStore } from '../../store/copilotStore';
-import { isPlatformAdmin } from '../../lib/roles';
+import { isOrganizerUser, isPlatformAdmin } from '../../lib/roles';
+
+const CopilotPanel = lazy(() =>
+  import('../copilot/CopilotPanel').then((m) => ({ default: m.CopilotPanel })),
+);
+const PlansFormingSidebar = lazy(() => import('../buddySeek/PlansFormingSidebar').then((m) => ({ default: m.PlansFormingSidebar })));
 import { DESKTOP_DOCK_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
+import { useWallUnreadCount } from '../../hooks/useWallUnreadCount';
+import { useLiveCatalogDates } from '../../hooks/useLiveCatalogDates';
+import { useSeeAgainSync } from '../../hooks/useSeeAgainSync';
+import { useLoyaltyMetrics } from '../../hooks/useLoyaltyMetrics';
+import { useEnsurePendingFeedbackNotification } from '../../hooks/useEnsurePendingFeedbackNotification';
+import { useConditionsAlerts } from '../../hooks/useConditionsAlerts';
+import { useNotificationsToggle } from '../../hooks/useNotificationsToggle';
 
 function useUnreadCount() {
   const notifications = useStore(state => state.notifications);
-  return notifications.filter(n => !n.read).length;
+  const userId = useStore(state => state.currentUser?.id ?? null);
+  const wallUnread = useWallUnreadCount();
+  // The bell covers wall activity too (comments, reactions, tags) — one place to look.
+  return notifications.filter(n => !n.read && (!n.forUserId || n.forUserId === userId)).length + wallUnread;
 }
 import { useLanguage } from '../../lib/i18n';
+import { isActiveBuddiesTheme, isDarkTheme } from '../../lib/themes';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
+import { StrawHatMark } from '../illustrations/StrawHatMark';
+import { APP_VERSION } from '../../lib/appVersion';
 
 // ─────────────────────────────────────────────
 // NakamasLogo — SVG ψάθινο καπέλο με αχυρωτό στέλεχος
 // ─────────────────────────────────────────────
-function NakamasLogo({ className, compact = false }: { className?: string; compact?: boolean }) {
+function NakamasLogo({
+  className,
+  compact = false,
+  onClick,
+}: {
+  className?: string;
+  compact?: boolean;
+  onClick?: () => void;
+}) {
+  const { t } = useLanguage();
   const theme = useStore((state) => state.theme);
   const logoTextColor = theme === 'activebuddies' ? 'text-[hsl(220_14%_12%)]' : theme === 'activebuddies-dark' ? 'text-[hsl(210_20%_92%)]' : theme === 'vibrant' ? 'text-fuchsia-700' : theme === 'vibrant-dark' ? 'text-fuchsia-500' : 'text-accent';
   return (
-    <div className={cn("nakamas-logo flex items-baseline font-extrabold tracking-tight font-['Poppins']", logoTextColor, className)}>
+    <Link
+      to="/"
+      onClick={onClick}
+      aria-label={t('Αρχική', 'Home')}
+      className={cn("nakamas-logo tap-area flex items-baseline font-extrabold tracking-tight font-['Poppins']", logoTextColor, className)}
+    >
       <div className="relative inline-block">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 120 90"
+        <StrawHatMark
+          variant="threeQuarter"
           className="absolute -top-[0.83em] -left-[0.55em] w-[1.8em] h-[1.8em] origin-center -rotate-[8deg] z-10 pointer-events-none drop-shadow"
-        >
-          {/* Chin strap back */}
-          <path d="M 35 60 C 20 65, 15 75, 25 80" fill="none" stroke="#3F2A1B" strokeWidth="2" strokeLinecap="round" />
-          {/* Brim */}
-          <ellipse cx="60" cy="62" rx="55" ry="14" fill="#E4BD70" stroke="#3F2A1B" strokeWidth="3" />
-          {/* Brim texture */}
-          <path d="M 15 62 Q 60 76 105 62 M 25 67 Q 60 80 95 67" fill="none" stroke="#C49B50" strokeWidth="1.5" />
-          {/* Dome */}
-          <path d="M 32 60 C 32 20, 42 16, 60 16 C 78 16, 88 20, 88 60 Z" fill="#E4BD70" stroke="#3F2A1B" strokeWidth="3" strokeLinejoin="round" />
-          {/* Dome texture lines */}
-          <path d="M 45 25 L 45 48 M 60 20 L 60 52 M 75 25 L 75 48" fill="none" stroke="#C49B50" strokeWidth="2" strokeLinecap="round" />
-          <path d="M 38 32 C 50 35, 70 35, 82 32 M 36 42 Q 60 48 84 42" fill="none" stroke="#C49B50" strokeWidth="1.5" strokeLinecap="round" />
-          {/* Red Band */}
-          <path d="M 31.5 54 C 50 63, 70 63, 88.5 54 L 88.5 60 C 70 70, 50 70, 31.5 60 Z" fill="#D84539" stroke="#3F2A1B" strokeWidth="3" strokeLinejoin="round" />
-          {/* Chin strap front */}
-          <path d="M 32 62 C 25 58, 20 62, 22 66" fill="none" stroke="#3F2A1B" strokeWidth="2" strokeLinecap="round" />
-          <path d="M 22 66 Q 16 75 20 85" fill="none" stroke="#3F2A1B" strokeWidth="2.5" strokeLinecap="round" />
-          {/* Wheat Straw */}
-          <g transform="translate(62, 79) rotate(-12)">
-            <path d="M 0 0 Q 34 12 68 -2" fill="none" stroke="#E4BD70" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M 46 4.8 Q 57 2 66 -1.2" fill="none" stroke="#FDE68A" strokeWidth="2.5" strokeLinecap="round" />
-            <path d="M 48 4.3 L 56 -1.5 M 52 3.3 L 60 -2.5 M 56 2.3 L 64 -3.5 M 60 1.3 L 68 -4.5 M 64 0.3 L 72 -5.5" fill="none" stroke="#E4BD70" strokeWidth="1" strokeLinecap="round" />
-            <path d="M 48 4.3 L 56 10 M 52 3.3 L 60 9 M 56 2.3 L 64 8 M 60 1.3 L 68 7 M 64 0.3 L 72 6" fill="none" stroke="#E4BD70" strokeWidth="1" strokeLinecap="round" />
-          </g>
-        </svg>
+        />
         <span className="relative z-0 leading-none">N</span>
       </div>
       <span className={cn("leading-none", compact && "hidden")}>akamas</span>
-    </div>
+    </Link>
   );
 }
 
@@ -92,9 +100,20 @@ interface NavItemProps {
   compact?: boolean;
   /** Icon-only rail σε όλα τα widths (collapsed sidebar). */
   rail?: boolean;
+  /** Unread count shown next to the label (or as a dot on the icon rail). */
+  badge?: number;
+  onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
 }
 
-function NavItem({ to, icon: Icon, label, compact = false, rail = false }: NavItemProps) {
+function NavItem({
+  to,
+  icon: Icon,
+  label,
+  compact = false,
+  rail = false,
+  badge = 0,
+  onClick,
+}: NavItemProps) {
   const tok = useThemeStyles();
   const containerClass = rail
     ? 'justify-center px-0 py-3'
@@ -111,8 +130,10 @@ function NavItem({ to, icon: Icon, label, compact = false, rail = false }: NavIt
   return (
     <NavLink
       to={to}
-      title={label}
+      title={badge > 0 ? `${label} (${badge})` : label}
+      aria-label={badge > 0 ? `${label} (${badge})` : undefined}
       // Start loading the page while the pointer or focus is on its link.
+      onClick={onClick}
       onMouseEnter={() => prefetchPath(to)}
       onFocus={() => prefetchPath(to)}
       className={({ isActive }) =>
@@ -123,8 +144,18 @@ function NavItem({ to, icon: Icon, label, compact = false, rail = false }: NavIt
         )
       }
     >
-      <Icon className={iconClass} />
+      <span className="relative inline-flex">
+        <Icon className={iconClass} />
+        {badge > 0 && (rail || compact) && (
+          <span className={cn('absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-[var(--color-surface-raised)] bg-accent', !rail && 'lg:hidden')} aria-hidden />
+        )}
+      </span>
       <span className={textClass}>{label}</span>
+      {badge > 0 && !rail && (
+        <span className={cn('ml-auto rounded-full bg-accent px-1.5 py-0.5 text-count font-bold leading-none text-accent-fg tabular-nums', compact && 'hidden lg:inline')} aria-hidden>
+          {badge > 99 ? '99+' : badge}
+        </span>
+      )}
     </NavLink>
   );
 }
@@ -148,8 +179,8 @@ function NavSection({ id, title, paths, children, compact = false, rail = false 
   const { pathname } = useLocation();
   const collapsedIds = useUIStore((s) => s.navCollapsed);
   const toggle = useUIStore((s) => s.toggleNavSection);
-  const isDark = theme === 'bento-dark' || theme === 'vibrant-dark' || theme === 'neon-dark' || theme === 'activebuddies-dark';
-  const isAB = theme === 'activebuddies' || theme === 'activebuddies-dark';
+  const isDark = isDarkTheme(theme);
+  const isAB = isActiveBuddiesTheme(theme);
   const containsActive = paths.some((p) => (p === '/' ? pathname === '/' : pathname === p || pathname.startsWith(`${p}/`)));
   const collapsed = collapsedIds.includes(id) && !containsActive;
   const listId = `nav-section-${id}`;
@@ -174,7 +205,7 @@ function NavSection({ id, title, paths, children, compact = false, rail = false 
         >
           <span className="truncate text-left">{title}</span>
           <span className="flex items-center gap-1.5 shrink-0">
-            {collapsed && <span className="text-2xs font-semibold tabular-nums opacity-70">{count}</span>}
+            {collapsed && <span className="text-count font-semibold tabular-nums opacity-70">{count}</span>}
             <ChevronDown className={cn('w-3.5 h-3.5 transition-transform duration-200 motion-reduce:transition-none', collapsed ? '-rotate-90' : 'rotate-0', containsActive && 'opacity-40')} aria-hidden />
           </span>
         </button>
@@ -188,20 +219,24 @@ function NavSection({ id, title, paths, children, compact = false, rail = false 
 // NavLinks
 // ─────────────────────────────────────────────
 function NavLinks({ compact = false, rail = false }: { compact?: boolean; rail?: boolean }) {
-  const { t } = useLanguage();
+  const { t, tu } = useLanguage();
+  const { toggle: toggleNotifications } = useNotificationsToggle();
   const currentUser = useStore((s) => s.currentUser);
   // Same predicate as CommandPalette and the copilot (lib/roles.ts).
   const isAdmin = isPlatformAdmin(currentUser);
+  const isOrganizer = isOrganizerUser(currentUser);
 
   return (
     <>
-      <NavSection id="explore" paths={['/', '/categories', '/nearby']} title={t('Εξερεύνηση & Ανακάλυψη', 'Explore & Discover')} compact={compact} rail={rail}>
-        <NavItem to="/" icon={Compass} label={t('Ανακάλυψη Εκδηλώσεων', 'Discover Events')} compact={compact} rail={rail} />
+      <NavSection id="explore" paths={['/', '/categories', '/tags', '/collections', '/nearby']} title={tu('Εξερεύνηση & ανακάλυψη', 'Explore & Discover')} compact={compact} rail={rail}>
+        <NavItem to="/" icon={Compass} label={t('Ανακάλυψη εκδηλώσεων', 'Discover Events')} compact={compact} rail={rail} />
         <NavItem to="/categories" icon={Grid} label={t('Κατηγορίες', 'Categories')} compact={compact} rail={rail} />
-        <NavItem to="/nearby" icon={MapPin} label={t('Τοπικές Ομάδες', 'Local Groups')} compact={compact} rail={rail} />
+        <NavItem to="/tags" icon={Hash} label={t('Ετικέτες', 'Tags')} compact={compact} rail={rail} />
+        <NavItem to="/collections" icon={Library} label={t('Συλλογές', 'Collections')} compact={compact} rail={rail} />
+        <NavItem to="/nearby" icon={MapPin} label={t('Τοπικές ομάδες', 'Local Groups')} compact={compact} rail={rail} />
       </NavSection>
 
-      <NavSection id="experience" paths={['/agenda', '/plans', '/buddy-seek', '/saved', '/history']} title={t('Η Εμπειρία μου', 'My Experience')} compact={compact} rail={rail}>
+      <NavSection id="experience" paths={['/agenda', '/plans', '/night', '/buddy-seek', '/saved', '/history']} title={tu('Η Εμπειρία μου', 'My Experience')} compact={compact} rail={rail}>
         <NavItem to="/agenda" icon={Calendar} label={t('Το Ημερολόγιό μου', 'My Calendar')} compact={compact} rail={rail} />
         <NavItem to="/plans" icon={CalendarCheck} label={t('Τα Σχέδιά μου', 'My Plans')} compact={compact} rail={rail} />
         <NavItem to="/buddy-seek" icon={UserPlus} label={t('Βρες Nakamas', 'Find Nakamas')} compact={compact} rail={rail} />
@@ -209,37 +244,37 @@ function NavLinks({ compact = false, rail = false }: { compact?: boolean; rail?:
         <NavItem to="/history" icon={History} label={t('Ιστορικό', 'History')} compact={compact} rail={rail} />
       </NavSection>
 
-      <NavSection id="community" paths={['/connections', '/chats', '/chat', '/leaderboard', '/challenges', '/achievements']} title={t('Κοινότητα', 'Community')} compact={compact} rail={rail}>
+      <NavSection id="community" paths={['/wall', '/connections', '/chats', '/chat', '/leaderboard', '/challenges', '/achievements', '/u']} title={tu('Κοινότητα', 'Community')} compact={compact} rail={rail}>
+        <NavItem to="/wall" icon={Newspaper} label={t('Τοίχος Nakamas', 'Nakamas Wall')} compact={compact} rail={rail} />
         <NavItem to="/connections" icon={Users} label={t('Οι Nakamas μου', 'My Nakamas')} compact={compact} rail={rail} />
-        <NavItem to="/chats" icon={MessageSquare} label={t('Ομαδικές Συνομιλίες', 'Group Chats')} compact={compact} rail={rail} />
+        <NavItem to="/chats" icon={MessageSquare} label={t('Συνομιλίες', 'Chats')} compact={compact} rail={rail} />
         <NavItem to="/leaderboard" icon={Trophy} label={t('Κατάταξη', 'Leaderboard')} compact={compact} rail={rail} />
         <NavItem to="/challenges" icon={Zap} label={t('Προκλήσεις', 'Challenges')} compact={compact} rail={rail} />
       </NavSection>
 
-      <NavSection id="host" paths={['/manage', '/create', '/wallet']} title={t('Διοργάνωση', 'Host')} compact={compact} rail={rail}>
-        <NavItem to="/manage" icon={TrendingUp} label={t('Πίνακας Διοργανωτή', 'Organizer Dashboard')} compact={compact} rail={rail} />
-        <NavItem to="/create" icon={PlusSquare} label={t('Δημιουργία Εκδήλωσης', 'Create Event')} compact={compact} rail={rail} />
-        <NavItem to="/wallet" icon={CreditCard} label={t('Πορτοφόλι & Κέρδη', 'Wallet & Earnings')} compact={compact} rail={rail} />
+      <NavSection id="host" paths={['/manage', '/create', '/wallet']} title={tu('Διοργάνωση', 'Host')} compact={compact} rail={rail}>
+        {isOrganizer && (
+          <NavItem to="/manage" icon={TrendingUp} label={t('Πίνακας διοργανωτή', 'Organizer Dashboard')} compact={compact} rail={rail} />
+        )}
+        <NavItem to="/create" icon={PlusSquare} label={t('Δημιουργία εκδήλωσης', 'Create Event')} compact={compact} rail={rail} />
+        <NavItem to="/wallet" icon={CreditCard} label={t('Πορτοφόλι & έσοδα', 'Wallet & Earnings')} compact={compact} rail={rail} />
       </NavSection>
 
-      <NavSection id="trust" paths={['/verification', '/trust', '/report']} title={t('Εμπιστοσύνη & Ασφάλεια', 'Trust & Safety')} compact={compact} rail={rail}>
-        <NavItem to="/verification" icon={BadgeCheck} label={t('Επαλήθευση Ταυτότητας', 'Identity Verification')} compact={compact} rail={rail} />
-        <NavItem to="/trust" icon={ShieldCheck} label={t('Κέντρο Εμπιστοσύνης', 'Trust Center')} compact={compact} rail={rail} />
-        <NavItem to="/report" icon={Flag} label={t('Αναφορά Προβλήματος', 'Report Issue')} compact={compact} rail={rail} />
-      </NavSection>
-
-      <NavSection id="account" paths={['/profile', '/notifications', '/settings', '/admin']} title={t('Λογαριασμός & Ρυθμίσεις', 'Account & Settings')} compact={compact} rail={rail}>
+      <NavSection id="account" paths={['/profile', '/verification', '/trust', '/notifications', '/settings', '/admin']} title={tu('Λογαριασμός', 'Account')} compact={compact} rail={rail}>
         <NavItem to="/profile" icon={User} label={t('Το Προφίλ μου', 'My Profile')} compact={compact} rail={rail} />
-        <NavItem to="/notifications" icon={Bell} label={t('Ειδοποιήσεις', 'Notifications')} compact={compact} rail={rail} />
-        <NavItem to="/settings" icon={Settings} label={t('Ρυθμίσεις & Απόρρητο', 'Settings & Privacy')} compact={compact} rail={rail} />
+        <NavItem to="/verification" icon={BadgeCheck} label={t('Επαλήθευση', 'Verification')} compact={compact} rail={rail} />
+        <NavItem to="/trust" icon={ShieldCheck} label={t('Αξιοπιστία', 'Reliability')} compact={compact} rail={rail} />
+        <NavItem to="/notifications" icon={Bell} label={t('Ειδοποιήσεις', 'Notifications')} compact={compact} rail={rail} onClick={toggleNotifications} />
+        <NavItem to="/settings" icon={Settings} label={t('Ρυθμίσεις & απόρρητο', 'Settings & Privacy')} compact={compact} rail={rail} />
         {isAdmin && (
-          <NavItem to="/admin" icon={Terminal} label={t('Διαχείριση & Έλεγχος', 'Admin & Moderation')} compact={compact} rail={rail} />
+          <NavItem to="/admin" icon={Terminal} label={t('Διαχείριση & έλεγχος', 'Admin & Moderation')} compact={compact} rail={rail} />
         )}
       </NavSection>
 
-      <NavSection id="support" paths={['/help', '/onboarding']} title={t('Υποστήριξη', 'Support')} compact={compact} rail={rail}>
-        <NavItem to="/help" icon={HelpCircle} label={t('Κέντρο Βοήθειας', 'Help Center')} compact={compact} rail={rail} />
-        <NavItem to="/onboarding" icon={BookOpen} label={t('Οδηγός Εισαγωγής', 'Onboarding')} compact={compact} rail={rail} />
+      <NavSection id="support" paths={['/help', '/report', '/onboarding']} title={tu('Υποστήριξη', 'Support')} compact={compact} rail={rail}>
+        <NavItem to="/help" icon={HelpCircle} label={t('Κέντρο βοήθειας', 'Help Center')} compact={compact} rail={rail} />
+        <NavItem to="/report" icon={Flag} label={t('Αναφορά', 'Report')} compact={compact} rail={rail} />
+        <NavItem to="/onboarding" icon={BookOpen} label={t('Οδηγός εισαγωγής', 'Onboarding')} compact={compact} rail={rail} />
       </NavSection>
     </>
   );
@@ -269,7 +304,7 @@ export function SideNav() {
           aria-expanded={!collapsed}
           aria-label={collapsed ? t('Επέκταση πλοήγησης', 'Expand sidebar') : t('Σύμπτυξη πλοήγησης', 'Collapse sidebar')}
           title={collapsed ? t('Επέκταση πλοήγησης', 'Expand sidebar') : t('Σύμπτυξη πλοήγησης', 'Collapse sidebar')}
-          className={cn("p-2 rounded-lg transition-colors min-h-10 min-w-10 flex items-center justify-center", tok.chipButton)}
+          className={cn("p-2 rounded-lg transition-colors min-h-8 min-w-8 flex items-center justify-center", tok.chipButton)}
         >
           {collapsed ? <ChevronsRight className="w-4 h-4" /> : <ChevronsLeft className="w-4 h-4" />}
         </button>
@@ -291,6 +326,7 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
   const theme = useStore((state) => state.theme);
   const tok = useThemeStyles();
   const unreadNotificationCount = useUnreadCount();
+  const { isOpen: notificationsOpen, toggle: toggleNotifications } = useNotificationsToggle();
   const [searchValue, setSearchValue] = useState('');
   // While Nakamas AI is docked the main column is narrower: secondary chrome waits for 2xl.
   const copilotDocked = useCopilotStore((s) => s.open) && isDesktopDock;
@@ -312,14 +348,16 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
         </div>
       </div>
       <div className="flex items-center space-x-3 relative z-raised overflow-visible">
-        <div className={cn("relative hidden", copilotDocked ? "2xl:block" : "lg:block")}>
+        <PlansFormingHeaderButton />
+        {/* Home has its own, richer search in the hero — one search box per screen (declutter, Φ28). */}
+        <div className={cn("relative hidden", currentPath === '/' ? '' : copilotDocked ? "2xl:block" : "lg:block")}>
           <input
             type="text"
             value={searchValue}
             onChange={e => setSearchValue(e.target.value)}
             onKeyDown={handleSearchKeyDown}
             placeholder={t('Αναζήτηση εκδηλώσεων...', 'Search events...')}
-            className={cn("search-control w-64 h-9 py-1.5 pl-8 pr-7 border outline-none transition-colors", tok.searchInput)}
+            className={cn("search-control w-44 xl:w-64 h-9 py-1.5 pl-8 pr-7 border outline-none transition-colors", tok.searchInput)}
           />
           <Search className={cn("absolute w-3.5 h-3.5 left-2.5 top-1/2 -translate-y-1/2", tok.isDark ? "text-gray-400" : "text-gray-400")} />
           {searchValue && (
@@ -337,33 +375,78 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
         {/* Nakamas AI — the copilot that can act anywhere in the app (Φ24) */}
         <CopilotLauncher />
 
+        {/* Settings — one tap from every screen */}
+        <button
+          type="button"
+          onClick={() => navigate('/settings')}
+          aria-label={t('Ρυθμίσεις', 'Settings')}
+          title={t('Ρυθμίσεις', 'Settings')}
+          className={cn(
+            'tap-area relative flex h-9 w-9 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+            currentPath === '/settings' ? 'text-accent' : tok.muted,
+            'hover:bg-black/5 dark:hover:bg-white/10',
+          )}
+        >
+          <Settings className="h-[18px] w-[18px]" aria-hidden />
+        </button>
+
         {/* Quick action — create an event */}
         <button
           onClick={() => navigate('/create')}
           aria-label={t('Δημιουργία εκδήλωσης', 'Create event')}
           title={t('Δημιουργία εκδήλωσης', 'Create event')}
           className={cn(
-            "hidden sm:inline-flex items-center gap-1.5 text-xs font-bold rounded-full transition-all duration-200 px-3 py-2 min-h-10 shadow-soft hover:shadow-soft-md hover:-translate-y-[0.5px]",
+            "hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold rounded-full transition-colors duration-150 px-3 py-1.5 min-h-8",
             theme === 'activebuddies' ? 'bg-[hsl(220_14%_12%)] text-white hover:bg-black'
               : theme === 'activebuddies-dark' ? 'bg-[hsl(0_0%_95%)] text-[hsl(220_14%_12%)] hover:bg-white'
               : theme === 'vibrant' || theme === 'vibrant-dark' ? 'bg-fuchsia-600 text-white hover:bg-fuchsia-700'
               : theme === 'bento' || theme === 'bento-dark' ? 'bg-indigo-600 text-white hover:bg-indigo-700'
               : theme === 'neon' || theme === 'neon-dark' ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+              : theme === 'classic-dark' ? 'bg-teal-700 text-white hover:bg-teal-600'
               : 'bg-brand text-white hover:bg-[#0b6d6f]',
           )}
         >
-          <Plus className="w-4 h-4" strokeWidth={2.6} />
-          <span className="hidden lg:inline">{t('Δημιουργία', 'Create')}</span>
+          <Plus className="w-4 h-4 icon-emphasis" />
+          <span className="hidden xl:inline">{t('Δημιουργία', 'Create')}</span>
         </button>
 
-        <NavLink aria-label={unreadNotificationCount > 0 ? `${t('Ειδοποιήσεις','Notifications')} (${unreadNotificationCount})` : t('Ειδοποιήσεις','Notifications')} to="/notifications" className={cn("relative transition-colors", theme === "activebuddies-dark" ? "text-white hover:text-gray-300" : theme === "activebuddies" ? "text-[hsl(220_11%_34%)] hover:text-[hsl(220_14%_12%)]" : theme === "bento-dark" || theme === "neon-dark" ? "text-white hover:text-emerald-400" : theme === "vibrant-dark" ? "text-white hover:text-fuchsia-400" : theme === "vibrant" ? "text-gray-500 hover:text-fuchsia-600" : theme === "bento" ? "text-gray-500 hover:text-indigo-600" : theme === "neon" ? "text-gray-500 hover:text-emerald-600" : "text-gray-500 hover:text-brand")}>
+        <button
+          type="button"
+          aria-pressed={notificationsOpen}
+          aria-label={unreadNotificationCount > 0 ? `${t('Ειδοποιήσεις','Notifications')} (${unreadNotificationCount})` : t('Ειδοποιήσεις','Notifications')}
+          onMouseEnter={() => prefetchPath('/notifications')}
+          onFocus={() => prefetchPath('/notifications')}
+          onClick={() => toggleNotifications()}
+          className={cn(
+            'tap-area relative inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg transition-colors',
+            notificationsOpen
+              ? tok.navActive
+              : theme === 'activebuddies-dark'
+                ? 'text-white hover:text-gray-300'
+                : theme === 'activebuddies'
+                  ? 'text-[hsl(220_11%_34%)] hover:text-[hsl(220_14%_12%)]'
+                  : theme === 'bento-dark' || theme === 'neon-dark'
+                    ? 'text-white hover:text-emerald-400'
+                    : theme === 'vibrant-dark'
+                      ? 'text-white hover:text-fuchsia-400'
+                      : theme === 'classic-dark'
+                        ? 'text-white hover:text-teal-300'
+                      : theme === 'vibrant'
+                        ? 'text-gray-500 hover:text-fuchsia-600'
+                        : theme === 'bento'
+                          ? 'text-gray-500 hover:text-indigo-600'
+                          : theme === 'neon'
+                            ? 'text-gray-500 hover:text-emerald-600'
+                            : 'text-gray-500 hover:text-brand',
+          )}
+        >
           <Bell className="h-[18px] w-[18px]" />
           {unreadNotificationCount > 0 && (
             <span className={cn("absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full text-xs font-bold border", theme === 'activebuddies' ? 'bg-[hsl(220_14%_12%)] text-white border-white' : theme === 'activebuddies-dark' ? 'bg-[hsl(0_0%_95%)] text-[hsl(220_14%_12%)] border-[hsl(220_16%_8%)]' : 'bg-accent text-white border-white')}>
               {unreadNotificationCount}
             </span>
           )}
-        </NavLink>
+        </button>
 
         <div className="flex items-center space-x-2">
           {currentUser ? (
@@ -377,16 +460,11 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
                 </>
               }
             >
-              <div className={cn("hidden flex-col items-end", copilotDocked ? "2xl:flex" : "sm:flex")}>
-                <span className={cn("text-xs font-bold tracking-wide", theme === "activebuddies" ? "text-[hsl(220_11%_34%)]" : theme === "activebuddies-dark" ? "text-[hsl(220_13%_72%)]" : theme === "vibrant-dark" ? "text-gray-400" : theme === "vibrant" ? "text-gray-500" : theme === "bento-dark" || theme === "neon-dark" ? "text-emerald-400" : "text-brand")}>{t(tierLabelEl(currentUser.trustTier), tierLabelEn(currentUser.trustTier))}</span>
-                <span className={cn("text-xs font-bold", theme === "bento-dark" || theme === "vibrant-dark" || theme === "neon-dark" || theme === "activebuddies-dark" ? "text-white" : "text-ink")}>{currentUser.name}</span>
+              <div className={cn("hidden flex-col items-end", copilotDocked ? "2xl:flex" : "lg:flex")}>
+                <span className={cn("text-xs font-bold", isDarkTheme(theme) ? "text-white" : "text-ink")}>{currentUser.name}</span>
               </div>
-              <div className={cn("w-[28px] h-[28px] rounded-full flex items-center justify-center font-bold text-xs overflow-hidden border", theme === "activebuddies-dark" ? "bg-gray-700/50 border-gray-600 text-gray-200" : theme === "activebuddies" ? "bg-[hsl(220_14%_96%)] border-[hsl(220_13%_92%)] text-[hsl(220_14%_12%)]" : theme === "vibrant-dark" ? "bg-white/10 border-white/15 text-gray-300" : theme === "bento-dark" || theme === "neon-dark" ? "bg-emerald-900/30 border-emerald-700 text-emerald-400" : theme === "vibrant" ? "bg-gray-100 border-gray-200 text-gray-600" : theme === "bento" ? "bg-indigo-100 border-indigo-200 text-indigo-700" : theme === "neon" ? "bg-emerald-100 border-emerald-200 text-emerald-700" : "bg-cyan-100 border-cyan-200 text-brand")}>
-                {currentUser.photoUrl ? (
-                  <img src={currentUser.photoUrl} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  currentUser.name.substring(0, 2)
-                )}
+              <div className={cn("w-[28px] h-[28px] rounded-full flex items-center justify-center font-bold text-xs overflow-hidden border", theme === "activebuddies-dark" ? "bg-gray-700/50 border-gray-600 text-gray-200" : theme === "activebuddies" ? "bg-[hsl(220_14%_96%)] border-[hsl(220_13%_92%)] text-[hsl(220_14%_12%)]" : theme === "vibrant-dark" ? "bg-white/10 border-white/15 text-gray-300" : theme === "bento-dark" || theme === "neon-dark" ? "bg-emerald-900/30 border-emerald-700 text-emerald-400" : theme === "classic-dark" ? "bg-teal-900/30 border-teal-700 text-teal-300" : theme === "vibrant" ? "bg-gray-100 border-gray-200 text-gray-600" : theme === "bento" ? "bg-indigo-100 border-indigo-200 text-indigo-700" : theme === "neon" ? "bg-emerald-100 border-emerald-200 text-emerald-700" : "bg-cyan-100 border-cyan-200 text-brand")}>
+                <PhotoOrInitials src={currentUser.photoUrl} name={currentUser.name} />
               </div>
             </UserMenu>
           ) : (
@@ -402,7 +480,7 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
           )}
         </div>
 
-        <button onClick={onMenuClick} aria-label={t('Άνοιγμα μενού','Open menu')} className={cn("md:hidden", theme === "bento-dark" || theme === "vibrant-dark" || theme === "neon-dark" || theme === "activebuddies-dark" ? "text-gray-300 hover:text-white" : "text-gray-500 hover:text-ink")}>
+        <button onClick={onMenuClick} aria-label={t('Άνοιγμα μενού','Open menu')} className={cn("tap-area md:hidden", isDarkTheme(theme) ? "text-gray-300 hover:text-white" : "text-gray-500 hover:text-ink")}>
           <Menu className="h-[22px] w-[22px]" />
         </button>
       </div>
@@ -411,72 +489,35 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
 }
 
 // ─────────────────────────────────────────────
-// BottomNav
-// ─────────────────────────────────────────────
-export function BottomNav() {
-  const tok = useThemeStyles();
-  const { t } = useLanguage();
-  return (
-    <div className={cn("md:hidden fixed bottom-0 left-0 w-full backdrop-blur-md border-t px-2 pb-4 pt-3 flex items-center justify-around shadow-soft-up-lg z-bottomnav", tok.bottomNav)}>
-      {([
-        { to: "/", icon: Compass, labelGr: 'Ανακάλυψη', labelEn: 'Discover' },
-        { to: "/plans", icon: CalendarCheck, labelGr: 'Σχέδια', labelEn: 'Plans' },
-      ] as const).map(({ to, icon: Icon, labelGr, labelEn }) => (
-        <NavLink key={to} to={to}
-          onTouchStart={() => prefetchPath(to)}
-          onFocus={() => prefetchPath(to)}
-          className={({ isActive }) =>
-            cn("flex flex-col items-center justify-center gap-1 transition-colors min-w-[60px] min-h-11",
-              isActive ? tok.navActive : tok.navInactive)
-          }
-        >
-          <Icon className="h-[18px] w-[18px]" strokeWidth={2.2} />
-          <span className="text-xs font-medium leading-none">{t(labelGr, labelEn)}</span>
-        </NavLink>
-      ))}
-      <div className="flex flex-col items-center justify-center -mt-4">
-        <NavLink
-          to="/create"
-          aria-label={t('Δημιουργία εκδήλωσης', 'Create event')}
-          className={cn("w-11 h-11 rounded-full flex items-center justify-center shadow-soft-lg transition-colors border-[3px] border-white", tok.fab)}
-        >
-          <Plus className="h-[20px] w-[20px]" strokeWidth={2.5} aria-hidden />
-        </NavLink>
-        {/* Visible caption; the link itself carries the name for screen readers. */}
-        <span aria-hidden className={cn("text-xs font-medium mt-1", tok.muted)}>{t('Δημιουργία', 'Create')}</span>
-      </div>
-      {([
-        { to: "/trust", icon: ShieldCheck, labelGr: 'Εμπιστοσύνη', labelEn: 'Trust' },
-        { to: "/profile", icon: User, labelGr: 'Προφίλ', labelEn: 'Profile' },
-      ] as const).map(({ to, icon: Icon, labelGr, labelEn }) => (
-        <NavLink key={to} to={to}
-          onTouchStart={() => prefetchPath(to)}
-          onFocus={() => prefetchPath(to)}
-          className={({ isActive }) =>
-            cn("flex flex-col items-center justify-center gap-1 transition-colors min-w-[60px] min-h-11",
-              isActive ? tok.navActive : tok.navInactive)
-          }
-        >
-          <Icon className="h-[18px] w-[18px]" strokeWidth={2.2} />
-          <span className="text-xs font-medium leading-none">{t(labelGr, labelEn)}</span>
-        </NavLink>
-      ))}
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────
 // AppShell
 // ─────────────────────────────────────────────
 export function AppShell({ children }: { children: ReactNode }) {
+  useLiveCatalogDates();
+  useSeeAgainSync();
+  useLoyaltyMetrics();
+  useEnsurePendingFeedbackNotification();
+  // Weather heads-up for your own plans in the next 48 hours, in the bell.
+  useConditionsAlerts();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { t } = useLanguage();
   const theme = useStore((s) => s.theme);
   const currentUser = useStore((s) => s.currentUser);
   const tok = useThemeStyles();
   const copilotOpen = useCopilotStore((s) => s.open);
+  const plansSidebarOpen = useStore((s) => s.plansFormingSidebarOpen);
+  const isWideDesktop = useMediaQuery('(min-width: 1280px)');
   const maintenanceMode = useStore((s) => s.adminSafeguards.maintenanceMode);
   const { pathname } = useLocation();
+  // Any store that cannot save (device storage full) says so once, wherever you are.
+  useEffect(() => {
+    const onFull = () =>
+      toast.error(
+        t('Ο χώρος της συσκευής γέμισε. Η τελευταία αλλαγή δεν αποθηκεύτηκε.', 'Device storage is full. The last change was not saved.'),
+        { id: 'storage-full' },
+      );
+    window.addEventListener(STORAGE_FULL_EVENT, onFull);
+    return () => window.removeEventListener(STORAGE_FULL_EVENT, onFull);
+  }, [t]);
   // Escape closes the mobile menu (it had no keyboard way out).
   useEffect(() => {
     if (!isMobileMenuOpen) return;
@@ -500,7 +541,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     meta.setAttribute('content', usable ? bg : theme.endsWith('-dark') ? '#0f1419' : '#ffffff');
   }, [theme]);
   // The plans rail is contextual to discovery screens (lib/plansFormingRail.ts).
-  const showPlansRail = !copilotOpen && isPlansRailRoute(pathname);
+  const showPlansRail = isWideDesktop && !copilotOpen && isPlansRailRoute(pathname);
 
   useRealtimeChat(currentUser?.id);
   useFirebaseAuth();
@@ -513,7 +554,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     >
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-toast focus:px-4 focus:py-2.5 focus:min-h-10 focus:bg-brand focus:text-brand-fg focus:rounded-xl focus:text-xs focus:font-semibold focus:shadow-soft"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-toast focus:px-4 focus:py-1.5 focus:min-h-8 focus:bg-brand focus:text-brand-fg focus:rounded-xl focus:text-xs focus:font-semibold focus:shadow-soft"
       >
         {t('Μετάβαση στο περιεχόμενο', 'Skip to content')}
       </a>
@@ -526,7 +567,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button type="button" tabIndex={-1} aria-hidden="true" className="fixed inset-0 bg-black/50 cursor-default" onClick={() => setIsMobileMenuOpen(false)} />
           <div className={cn("relative w-64 max-w-sm h-full shadow-soft-lg flex flex-col z-modal", tok.sideNav)}>
             <div className="h-header flex items-center justify-between px-4 border-b border-[#E5E7EB] shrink-0">
-              <NakamasLogo />
+              <NakamasLogo onClick={() => setIsMobileMenuOpen(false)} />
               <button onClick={() => setIsMobileMenuOpen(false)} aria-label={t('Κλείσιμο μενού', 'Close menu')} className={cn(tok.isDark ? "text-white hover:text-white" : "text-gray-500 hover:text-ink")}>
                 <X className="h-6 w-6" />
               </button>
@@ -542,8 +583,17 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex flex-1 h-full overflow-hidden min-w-0">
         <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
           <TopNav onMenuClick={() => setIsMobileMenuOpen(true)} />
-          <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto relative flex flex-col min-w-0 outline-none">
-            <div className="mx-auto w-full max-w-full p-4 lg:px-5 lg:py-4 flex-1 pb-safe md:pb-4">
+          <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto relative flex flex-col min-w-0 outline-none [scroll-padding-bottom:calc(var(--safe-bottom)+env(safe-area-inset-bottom,0px))]">
+            <div
+              className={cn(
+                'mx-auto w-full max-w-full flex-1',
+                pathname.startsWith('/chat/')
+                  ? 'p-0 md:p-4 min-h-0 flex flex-col'
+                  /* Do not use `p-4` with `pb-safe`: same-specificity shorthand
+                     can wipe the dock clearance and bury the last card. */
+                  : 'px-4 pt-4 pb-safe md:px-5 md:py-4',
+              )}
+            >
               {maintenanceMode && (
                 <p role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
                   <Settings className="h-4 w-4 shrink-0" aria-hidden />
@@ -555,15 +605,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           </main>
         <footer className="hidden md:flex h-8 px-4 border-t border-border bg-surface text-xs text-ink-muted items-center justify-between shrink-0">
           <div className="flex space-x-4">
-            <span>Nakamas v1.0.5-beta</span>
+            <span>{t(`Nakamas έκδ. ${APP_VERSION}`, `Nakamas v${APP_VERSION}`)}</span>
             <span className="flex items-center">
               <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-2" />
-              {t('Σύστημα Λειτουργικό', 'System Operational')}
+              {t('Το σύστημα λειτουργεί', 'All systems working')}
             </span>
           </div>
           <div className="hidden sm:flex space-x-4">
-            <Link to="/settings" className="hover:text-ink transition-colors">{t('Πολιτική Απορρήτου', 'Privacy Policy')}</Link>
-            <Link to="/report" className="hover:text-ink transition-colors">{t('Αναφορά Προβλημάτων', 'Report Issues')}</Link>
+            <Link to="/settings" className="hover:text-ink transition-colors">{t('Πολιτική απορρήτου', 'Privacy Policy')}</Link>
+            <Link to="/report" className="hover:text-ink transition-colors">{t('Αναφορά προβλήματος', 'Report an Issue')}</Link>
             <Link to="/trust" className="hover:text-ink transition-colors">{t('Πώς λειτουργεί η αξιοπιστία', 'How trust works')}</Link>
           </div>
         </footer>
@@ -572,16 +622,22 @@ export function AppShell({ children }: { children: ReactNode }) {
           <MobileDock />
         </div>
         {/* The docked copilot replaces the plans-forming rail while open (both live on the right edge). */}
-        {showPlansRail && <PlansFormingSidebar />}
+        {showPlansRail && plansSidebarOpen && (
+          <Suspense fallback={<div aria-hidden className="hidden xl:block w-[300px] 2xl:w-[340px] shrink-0" />}>
+            <PlansFormingSidebar />
+          </Suspense>
+        )}
         {showPlansRail && <PlansFormingSidebarReopenTab />}
-        <CopilotPanel />
+        {copilotOpen && (
+          <Suspense fallback={null}>
+            <CopilotPanel />
+          </Suspense>
+        )}
       </div>
       </div>
-      <PlansFormingBottomSheet />
+      <PlansFormingSheetGate />
       <PopupChatRoot />
       <Toaster position="top-right" richColors closeButton />
     </div>
   );
 }
-
-

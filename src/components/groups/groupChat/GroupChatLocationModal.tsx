@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useLanguage } from '../../../lib/i18n';
 import { cn } from '../../../lib/utils';
 import { Modal } from '../../common/Modal';
+import { AppSelect } from '../../common/AppSelect';
 import type { useGroupChatContrast } from '../../../hooks/useGroupChatContrast';
 import type { GroupChatMessage } from '../../../hooks/useGroupChatMessages';
 
@@ -50,9 +51,7 @@ export function GroupChatLocationModal({
       msg = t('κοινοποιεί το ETA/απόσταση', 'is sharing their ETA/distance');
     }
     if (locationConfig.shareWith === 'organizer') {
-      msg += t(' (Μόνο στον Διοργανωτή)', ' (Organizer only)');
-    } else if (locationConfig.shareWith === 'selected') {
-      msg += t(' (με επιλεγμένα μέλη)', ' (with selected members)');
+      msg += t(' (Μόνο στον διοργανωτή)', ' (Organizer only)');
     }
     setMessages((prev) => [
       ...prev,
@@ -60,12 +59,14 @@ export function GroupChatLocationModal({
         id: Date.now().toString(),
         senderId: 'system',
         senderName: t("Σύστημα", "System"),
-        text: `${currentUserName} ${msg}.`,
+        text: `${currentUserName} ${msg}. ${t('Προεπισκόπηση — το pin δεν στάλθηκε ακόμη στην ομάδα.', 'Preview — the pin was not sent to the group yet.')}`,
         timestamp: new Date().toISOString(),
         type: 'location',
       },
     ]);
-    toast.success(t('Η κοινοποίηση τοποθεσίας ενεργοποιήθηκε', 'Location sharing enabled'));
+    toast.success(
+      t('Προεπισκόπηση κοινοποίησης — το pin δεν στάλθηκε ακόμη.', 'Sharing preview — the pin was not sent yet.'),
+    );
     onStartSharing();
   };
 
@@ -73,7 +74,7 @@ export function GroupChatLocationModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={t('Live Τοποθεσία', 'Live Location Sharing')}
+      title={t('Κοινοποίηση τοποθεσίας', 'Share location')}
       size="md"
     >
       <p className="text-xs font-medium text-ink-muted -mt-1 mb-4 flex items-center gap-2">
@@ -89,7 +90,7 @@ export function GroupChatLocationModal({
             <div className={cn('flex items-center gap-2', gc.shareActiveText)}>
               <Navigation className="w-4 h-4 animate-pulse motion-reduce:animate-none" />
               <span className="text-sm font-bold">
-                {t('Η τοποθεσία σας κοινοποιείται', 'You are currently sharing location')}
+                {t('Η τοποθεσία σου κοινοποιείται', 'You are currently sharing location')}
               </span>
             </div>
             <button
@@ -101,7 +102,7 @@ export function GroupChatLocationModal({
               }}
               className="w-full bg-surface-raised text-red-600 border border-red-200 hover:bg-red-50 dark:hover:bg-red-950/30 py-2 rounded-lg text-xs font-bold tracking-wide"
             >
-              {t('Διακοπή Κοινοποίησης', 'Stop Sharing Now')}
+              {t('Διακοπή κοινοποίησης', 'Stop Sharing Now')}
             </button>
           </div>
         )}
@@ -127,7 +128,7 @@ export function GroupChatLocationModal({
                 <span className="text-xs text-ink-muted mt-1 leading-relaxed">
                   {precision === 'approximate'
                     ? t('Μόνο απόσταση & ETA, όχι live τοποθεσία', 'Distance & ETA only, no map pin')
-                    : t('Ακριβές GPS live tracking', 'Precise GPS live tracking')}
+                    : t('Ακριβής θέση στον χάρτη (προσωρινά)', 'Exact map pin (temporary)')}
                 </span>
               </button>
             ))}
@@ -137,7 +138,7 @@ export function GroupChatLocationModal({
         <div className="space-y-3">
           <h4 className="text-xs font-bold tracking-wide text-ink-muted">2. {t('Ορατότητα', 'Share With')}</h4>
           <div className="flex flex-col gap-2">
-            {(['organizer', 'selected', 'all'] as const).map((option) => (
+            {(['organizer', 'all'] as const).map((option) => (
               <label
                 key={option}
                 className={cn(
@@ -166,9 +167,8 @@ export function GroupChatLocationModal({
                 </div>
                 <div className="flex flex-col">
                   <span className="text-sm font-bold text-ink">
-                    {option === 'organizer' && t('Μόνο στον Διοργανωτή', 'Organizer Only')}
-                    {option === 'selected' && t('Επιλεγμένα Μέλη', 'Selected Members')}
-                    {option === 'all' && t('Ολόκληρη η Ομάδα', 'Entire Confirmed Group')}
+                    {option === 'organizer' && t('Μόνο στον διοργανωτή', 'Organizer Only')}
+                    {option === 'all' && t('Ολόκληρη η ομάδα', 'Entire Confirmed Group')}
                   </span>
                   {option === 'organizer' && (
                     <span className="text-xs text-ink-muted leading-relaxed">
@@ -177,7 +177,7 @@ export function GroupChatLocationModal({
                   )}
                   {option === 'all' && (
                     <span className="text-xs text-amber-600 leading-relaxed">
-                      {t('Όλοι θα βλέπουν την τοποθεσία σας', 'Everyone in this chat will see your location')}
+                      {t('Όλοι θα βλέπουν την τοποθεσία σου', 'Everyone in this chat will see your location')}
                     </span>
                   )}
                 </div>
@@ -187,19 +187,22 @@ export function GroupChatLocationModal({
         </div>
 
         <div className="space-y-3">
-          <h4 className="text-xs font-bold tracking-wide text-ink-muted">3. {t('Αυτόματη Λήξη', 'Auto-Expiry')}</h4>
-          <select aria-label={t("Διάρκεια κοινοποίησης τοποθεσίας", "Location sharing duration")}
+          <h4 className="text-xs font-bold tracking-wide text-ink-muted">3. {t('Αυτόματη λήξη', 'Auto-Expiry')}</h4>
+          <AppSelect
+            ariaLabel={t("Διάρκεια κοινοποίησης τοποθεσίας", "Location sharing duration")}
             value={locationConfig.duration}
-            onChange={(e) => setLocationConfig({ ...locationConfig, duration: e.target.value })}
-            className="w-full border border-border rounded-2xl p-3 text-sm font-medium focus:ring-2 focus:ring-accent/40 bg-surface-raised outline-none shadow-soft"
-          >
-            <option value="arrival">{t('Μέχρι να φτάσω στο σημείο', 'Until I arrive at meeting point')}</option>
-            <option value="event_start">{t('Μέχρι να ξεκινήσει η εκδήλωση', 'Until event starts')}</option>
-            <option value="event_end">
-              {t('Μέχρι το τέλος της εκδήλωσης', 'Until event ends (or organizer marks complete)')}
-            </option>
-            <option value="1hr">{t('Για 1 ώρα', 'For 1 hour')}</option>
-          </select>
+            onValueChange={(v) => setLocationConfig({ ...locationConfig, duration: v })}
+            className="w-full border border-border rounded-2xl p-3 text-sm font-medium bg-surface-raised shadow-soft"
+            options={[
+              { value: 'arrival', label: t('Μέχρι να φτάσω στο σημείο', 'Until I arrive at meeting point') },
+              { value: 'event_start', label: t('Μέχρι να ξεκινήσει η εκδήλωση', 'Until event starts') },
+              {
+                value: 'event_end',
+                label: t('Μέχρι το τέλος της εκδήλωσης', 'Until event ends (or organizer marks complete)'),
+              },
+              { value: '1hr', label: t('Για 1 ώρα', 'For 1 hour') },
+            ]}
+          />
         </div>
       </div>
 
@@ -208,11 +211,11 @@ export function GroupChatLocationModal({
           type="button"
           data-autofocus
           onClick={handleConfirm}
-          className="w-full px-4 py-3 text-xs font-bold text-accent-fg bg-accent hover:bg-accent-strong rounded-2xl transition-all duration-200 shadow-soft active:scale-[0.98]"
+          className="w-full px-4 py-2 min-h-9 text-xs font-bold text-accent-fg bg-accent hover:bg-accent-strong rounded-full transition-all duration-200 shadow-soft active:scale-[0.98]"
         >
           {isSharingLocation
-            ? t('Ενημέρωση Ρυθμίσεων', 'Update Configuration')
-            : t('Έναρξη Κοινοποίησης', 'Start Sharing')}
+            ? t('Ενημέρωση ρυθμίσεων', 'Update Configuration')
+            : t('Έναρξη κοινοποίησης', 'Start Sharing')}
         </button>
       </div>
     </Modal>

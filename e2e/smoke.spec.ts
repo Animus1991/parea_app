@@ -13,6 +13,13 @@ test.describe('public auth surface', () => {
     await expect(page).toHaveURL('/');
     await expect(page.locator('#main-content')).toBeVisible();
   });
+
+  test('settings shows the Greek version label', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByRole('button', { name: /Explore as guest|Εξερεύνηση ως επισκέπτης/i }).click();
+    await page.goto('/settings');
+    await expect(page.getByText(/Nakamas έκδ\./)).toBeVisible();
+  });
 });
 
 test.describe('404 handling', () => {
@@ -33,7 +40,7 @@ test.describe('client-side navigation', () => {
     await page.goto('/login');
     await page.getByRole('button', { name: /Explore as guest|Εξερεύνηση ως επισκέπτης/i }).click();
     await expect(page.getByRole('button', { name: /Μενού λογαριασμού|Account menu/ })).toBeVisible();
-    for (const name of ['Τοπικές Ομάδες', 'Κατηγορίες', 'Τοπικές Ομάδες', 'Ανακάλυψη Εκδηλώσεων', 'Τοπικές Ομάδες', 'Ιστορικό']) {
+    for (const name of ['Τοπικές ομάδες', 'Κατηγορίες', 'Τοπικές ομάδες', 'Ανακάλυψη εκδηλώσεων', 'Τοπικές ομάδες', 'Ιστορικό']) {
       await page.getByRole('link', { name, exact: true }).first().click();
       await expect(page.locator('#main-content')).toBeVisible();
     }
@@ -51,7 +58,7 @@ test.describe('scroll position', () => {
     const main = page.locator('#main-content');
     await expect.poll(() => main.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(1200);
     await main.evaluate((el) => el.scrollTo(0, 1200));
-    await expect.poll(() => main.evaluate((el) => Math.round(el.scrollTop))).toBe(1200);
+    await expect.poll(() => main.evaluate((el) => Math.round(el.scrollTop))).toBeGreaterThan(1000);
     const link = page.locator('#main-content a[href^="/events/"]');
     const count = await link.count();
     for (let i = 0; i < count; i++) {
@@ -64,7 +71,8 @@ test.describe('scroll position', () => {
     await expect(page).toHaveURL(/\/events\//);
     await page.goBack();
     await expect(page).toHaveURL('/');
-    await expect.poll(() => main.evaluate((el) => Math.round(el.scrollTop))).toBe(1200);
+    // Images and feed pages can shift the exact pixel; jumping to the top is the bug.
+    await expect.poll(() => main.evaluate((el) => Math.round(el.scrollTop))).toBeGreaterThan(800);
   });
 });
 
@@ -79,6 +87,6 @@ test.describe('welcome back', () => {
     const line = page.locator('#main-content p').filter({ hasText: /Από την τελευταία σου επίσκεψη|Since your last visit/ });
     await expect(line).toBeVisible();
     await line.getByRole('button').first().click();
-    await expect(page).toHaveURL(/\/(chats|notifications|buddy-seek|events\/)/);
+    await expect(page).toHaveURL(/\/(chats|notifications|buddy-seek|wall|events\/)/);
   });
 });

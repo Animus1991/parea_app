@@ -3,8 +3,8 @@ import { Bookmark, MapPin, Calendar, ArrowRight, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useStore } from '../../store';
 import { Link, useNavigate } from 'react-router-dom';
-import { format, parseISO } from 'date-fns';
 import { Card } from '../common/Card';
+import { EventCoverImg } from '../common/EventCoverImg';
 import { EmptyState } from '../common/EmptyState';
 import { EventCardSkeleton } from '../common/Skeleton';
 import { ResourceStateGate } from '../common/ResourceStateGate';
@@ -12,13 +12,18 @@ import { useEventsResource } from '../../hooks/useEventsQuery';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { usePageContrast } from '../../hooks/usePageContrast';
-import { dateFnsLocale } from '../../lib/dateLocale';
+import { formatPlanWhen } from '../../lib/dateLocale';
 import { APP_TYPO } from '../../lib/typographyTokens';
+import { AppSelect } from '../common/AppSelect';
+import { useCategoryLabel } from '../../hooks/useCategoryLabel';
+import { formatLocationArea } from '../../lib/eventDisplay';
+import { countNoun } from '../../lib/plural';
 
 const NO_IDS: string[] = [];
 
 export default function SavedEventsPageContent() {
   const { t, language } = useLanguage();
+  const categoryLabel = useCategoryLabel();
   const navigate = useNavigate();
   const a = usePageContrast();
 
@@ -45,14 +50,17 @@ export default function SavedEventsPageContent() {
   }, [events, savedEventIds]);
 
   return (
-    <div className="max-w-full mx-auto space-y-5 animate-in slide-in-from-bottom-4 duration-500 fade-in">
+    <div className="max-w-full mx-auto space-y-4 animate-in slide-in-from-bottom-4 duration-500 fade-in">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className={cn(APP_TYPO.pageTitle, a.head)}>{t('Αποθηκευμένα', 'Saved Events')}</h1>
+          <h1 className={cn(APP_TYPO.pageTitle, a.head)}>{t('Αποθηκευμένες', 'Saved Events')}</h1>
           <p className={cn(APP_TYPO.pageSub, "mt-1", a.sub)}>
             {savedEventIds.length > 0
-              ? t(`${savedEventIds.length} αποθηκευμένες εκδηλώσεις`, `${savedEventIds.length} saved events`)
+              ? t(
+                  countNoun(savedEventIds.length, 'αποθηκευμένη εκδήλωση', 'αποθηκευμένες εκδηλώσεις'),
+                  countNoun(savedEventIds.length, 'saved event', 'saved events'),
+                )
               : t('Δεν υπάρχουν αποθηκευμένες εκδηλώσεις ακόμα.', 'No saved events yet.')}
           </p>
         </div>
@@ -72,14 +80,16 @@ export default function SavedEventsPageContent() {
                 className={cn("search-control w-full h-9 pl-9 pr-3 rounded-xl border outline-none focus:ring-1 focus:ring-gray-300", a.inputBg)}
               />
             </div>
-            <select aria-label={t("Ταξινόμηση", "Sort by")}
+            <AppSelect
+              ariaLabel={t("Ταξινόμηση", "Sort by")}
               value={sortBy}
-              onChange={e => setSortBy(e.target.value as 'date' | 'name')}
+              onValueChange={(v) => setSortBy(v as 'date' | 'name')}
               className={cn("filter-select border outline-none cursor-pointer", a.inputBg)}
-            >
-              <option value="date">{t('Ημερομηνία', 'By Date')}</option>
-              <option value="name">{t('Όνομα', 'By Name')}</option>
-            </select>
+              options={[
+                { value: 'date', label: t('Ημερομηνία', 'By Date') },
+                { value: 'name', label: t('Όνομα', 'By Name') },
+              ]}
+            />
           </div>
 
           {/* Category tabs */}
@@ -94,7 +104,7 @@ export default function SavedEventsPageContent() {
                     catFilter === cat ? a.tabActive : a.tabInactive
                   )}
                 >
-                  {cat === 'All' ? t('Όλα', 'All') : cat}
+                  {cat === 'All' ? t('Όλα', 'All') : categoryLabel(cat)}
                 </button>
               ))}
             </div>
@@ -108,7 +118,7 @@ export default function SavedEventsPageContent() {
         isError={isError}
         onRetry={() => void refetch()}
         loading={
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {Array.from({ length: 4 }).map((_, i) => (
               <EventCardSkeleton key={`saved-sk-${i}`} />
             ))}
@@ -117,17 +127,16 @@ export default function SavedEventsPageContent() {
         errorTitle={t('Αδυναμία φόρτωσης αποθηκευμένων', 'Could not load saved events')}
       >
       {savedEvents.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {savedEvents.map(event => (
             <Card
               key={event.id}
               className={cn("relative overflow-hidden flex flex-col group cursor-pointer transition-all duration-200 hover:-translate-y-[0.5px] hover:shadow-soft-md focus-within:ring-2 focus-within:ring-cyan-500", a.cardHover)}
             >
               <div className={cn("h-32 relative overflow-hidden shrink-0", a.isDark ? "bg-gray-700/30" : "bg-gray-200")}>
-                <img
-                  referrerPolicy="no-referrer"
-                  src={event.imageUrl}
-                  alt=""
+                <EventCoverImg
+                  event={event}
+                  loading="lazy"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
                 <button
@@ -160,24 +169,24 @@ export default function SavedEventsPageContent() {
                 </h3>
                 <p className={cn('card-meta mt-1.5', a.muted)}>
                   {event.safetyLevel === 'high_trust'
-                    ? t('Υψηλή Εμπιστοσύνη', 'High Trust')
+                    ? t('Επιβεβαιωμένη ομάδα', 'Confirmed group')
                     : event.safetyLevel === 'medium'
-                      ? t('Μεσαία', 'Medium Trust')
-                      : t('Δημόσια', 'Public')}
+                      ? t('Οργανωμένος host', 'Organized host')
+                      : t('Δημόσιος χώρος', 'Public venue')}
                 </p>
                 <p className={cn('card-meta mt-auto pt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5', a.sub)}>
                   <span className="inline-flex items-center gap-1 min-w-0">
                     <Calendar className="w-3.5 h-3.5 shrink-0 opacity-70" aria-hidden />
-                    <span className="truncate">{format(parseISO(event.date), 'PP', { locale: dateFnsLocale(language) })} · {event.time}</span>
+                    <span className="truncate">{formatPlanWhen(event.date, event.time, language)}</span>
                   </span>
                   <span aria-hidden className="opacity-40">·</span>
                   <span className="inline-flex items-center gap-1 min-w-0">
                     <MapPin className="w-3.5 h-3.5 shrink-0 opacity-70" aria-hidden />
-                    <span className="truncate">{event.locationArea}</span>
+                    <span className="truncate">{formatLocationArea(event.locationArea, language)}</span>
                   </span>
                 </p>
                 <div className={cn("mt-3 pt-3 border-t flex items-center gap-1.5 card-meta font-semibold", a.isDark ? "border-gray-700/40" : "border-gray-100", a.link)}>
-                  {t('Προβολή Λεπτομερειών', 'View Details')} <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" aria-hidden />
+                  {t('Προβολή λεπτομερειών', 'View Details')} <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" aria-hidden />
                 </div>
               </div>
             </Card>
@@ -185,12 +194,9 @@ export default function SavedEventsPageContent() {
         </div>
       ) : savedEventIds.length > 0 && (search || catFilter !== 'All') ? (
         <EmptyState
+          character="explorer"
           icon={Search}
           title={t('Κανένα αποτέλεσμα', 'No results')}
-          description={t(
-            'Δεν υπάρχουν αποθηκευμένες με αυτά τα φίλτρα.',
-            'No saved events match these filters.',
-          )}
           actionLabel={t('Καθαρισμός φίλτρων', 'Clear filters')}
           onAction={() => {
             setSearch('');
@@ -200,12 +206,9 @@ export default function SavedEventsPageContent() {
       ) : (
         <EmptyState
           icon={Bookmark}
+          character="explorer"
           title={t('Δεν υπάρχουν αποθηκευμένες', 'No saved events yet')}
-          description={t(
-            'Προσθέστε εκδηλώσεις στους σελιδοδείκτες σας για εύκολη πρόσβαση.',
-            'Bookmark events to find them easily later.',
-          )}
-          actionLabel={t('Ανακαλύψτε Εκδηλώσεις', 'Discover Events')}
+          actionLabel={t('Ανακάλυψη', 'Discover')}
           onAction={() => navigate('/')}
         />
       )}

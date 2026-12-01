@@ -1,7 +1,7 @@
 import { useLanguage } from '../lib/i18n';
 import { usePlansFormingFeed } from './usePlansFormingFeed';
 
-/** What the plans shortcut shows: shared by this tablet FAB and the phone dock. */
+/** Nearby-now overlay shortcut: shared by the tablet FAB and the phone dock. */
 export function usePlansFabState() {
   const { t } = useLanguage();
   const feed = usePlansFormingFeed(8);
@@ -10,15 +10,9 @@ export function usePlansFabState() {
   const showTeaser = !feed.hasContent && !feed.myActivePlan;
   const visible = Boolean(total || hasPending || showTeaser || feed.myActivePlan);
 
-  const label = hasPending
-    ? t('Αιτήματα', 'Requests')
-    : feed.myActivePlan
-      ? t('Το σχέδιό σας', 'Your plan')
-      : showTeaser
-        ? t('Ψάχνετε Nakamas;', 'Need Nakamas?')
-        : t('Σχέδια', 'Plans');
+  // Same breath as the overlay title — no comma. “τώρα” makes it a nearby-now
+  // action, not a vague appeal. Event-card “Βρες παρέα” stays generic on purpose.
+  const label = t('Βρες παρέα τώρα', 'Find company now');
 
-  const badge = hasPending ? feed.insights.pendingJoinsToReview : total > 0 ? total : null;
-
-  return { visible, label, badge, hasPending };
+  return { visible, label, badge: null as number | null, hasPending: false };
 }

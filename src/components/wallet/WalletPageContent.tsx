@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { CreditCard, Euro, ArrowUpRight, ArrowDownRight, Clock, Building2, CheckCircle2 } from 'lucide-react';
 import { Card } from '../common/Card';
 import { Button } from '../common/Button';
@@ -11,11 +12,14 @@ import { Modal } from '../common/Modal';
 import { isStripeConfigured, openStripeCheckout } from '../../services/payments';
 import { WALLET_TYPO } from '../../lib/typographyTokens';
 import { formatWalletEur, WALLET_DEMO } from '../../lib/walletDemo';
-import { CopilotInlinePrompt } from '../copilot/CopilotInlinePrompt';
 import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
+import { AppSelect } from '../common/AppSelect';
+import { formatEur } from '../../lib/money';
+import { formatPlanWhenDay } from '../../lib/dateLocale';
 
 export default function WalletPageContent() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const navigate = useNavigate();
   const a = usePageContrast();
   const [txFilter, setTxFilter] = useState<'all' | 'month' | 'last'>('all');
   const [showWithdraw, setShowWithdraw] = useState(false);
@@ -23,17 +27,17 @@ export default function WalletPageContent() {
   const stripeReady = isStripeConfigured();
 
   usePublishPageSnapshot({
-    titleEl: 'Πορτοφόλι & Έσοδα',
+    titleEl: 'Πορτοφόλι & έσοδα',
     titleEn: 'Wallet & Earnings',
     state: txFilter,
-    summaryEl: `Διαθέσιμο ${formatWalletEur(WALLET_DEMO.availableEur)} · εκκρεμές ${formatWalletEur(WALLET_DEMO.pendingEur)}`,
-    summaryEn: `Available ${formatWalletEur(WALLET_DEMO.availableEur)} · pending ${formatWalletEur(WALLET_DEMO.pendingEur)}`,
+    summaryEl: `Διαθέσιμο ${formatWalletEur(WALLET_DEMO.availableEur, 'el')} · εκκρεμές ${formatWalletEur(WALLET_DEMO.pendingEur, 'el')}`,
+    summaryEn: `Available ${formatWalletEur(WALLET_DEMO.availableEur, 'en')} · pending ${formatWalletEur(WALLET_DEMO.pendingEur, 'en')}`,
   });
 
   const transactions = [
-    { id: '1', type: 'Payout', amount: 120.00, status: t('Ολοκληρώθηκε', 'Completed'), date: t('12 Οκτ 2024', 'Oct 12, 2024'), monthKey: 'Oct', desc: t('Μεταφορά στην τράπεζα 4092 (demo)', 'Transfer to Bank ****4092 (demo)') },
-    { id: '2', type: 'Earnings', amount: 45.00, status: t('Διαθέσιμο', 'Available'), date: t('10 Οκτ 2024', 'Oct 10, 2024'), monthKey: 'Oct', desc: t('Πωλήσεις: Yoga στο Πάρκο', 'Ticket sales: Yoga in the Park') },
-    { id: '3', type: 'Earnings', amount: 25.00, status: t('Σε Επεξεργασία', 'Processing'), date: t('14 Οκτ 2024', 'Oct 14, 2024'), monthKey: 'Oct', desc: t('Πωλήσεις: Comedy Night', 'Ticket sales: Comedy Night') },
+    { id: '1', type: 'Payout', amount: 120.00, status: t('Ολοκληρώθηκε', 'Completed'), date: formatPlanWhenDay('2024-10-12', language), monthKey: 'Oct', desc: t('Μεταφορά στην τράπεζα 4092 (demo)', 'Transfer to Bank ****4092 (demo)') },
+    { id: '2', type: 'Earnings', amount: 45.00, status: t('Διαθέσιμο', 'Available'), date: formatPlanWhenDay('2024-10-10', language), monthKey: 'Oct', desc: t('Πωλήσεις: Yoga στο Πάρκο', 'Ticket sales: Yoga in the Park') },
+    { id: '3', type: 'Earnings', amount: 25.00, status: t('Σε επεξεργασία', 'Processing'), date: formatPlanWhenDay('2024-10-14', language), monthKey: 'Oct', desc: t('Πωλήσεις: Comedy Night', 'Ticket sales: Comedy Night') },
   ];
 
   const filteredTx = txFilter === 'all'
@@ -43,24 +47,27 @@ export default function WalletPageContent() {
   return (
     <div className="max-w-full mx-auto space-y-4 animate-in slide-in-from-bottom-4 duration-500 fade-in">
       <div>
-        <h1 className={cn(WALLET_TYPO.pageTitle, a.head)}>{t('Πορτοφόλι & Έσοδα', 'Wallet & Earnings')}</h1>
-        <p className={cn(WALLET_TYPO.pageSub, 'mt-1', a.sub)}>{t('Διαχειριστείτε τα έσοδα και τις πληρωμές σας.', 'Manage your event revenue and payouts.')}</p>
-        <p className={cn(WALLET_TYPO.statusNote, 'mt-2', a.muted)}>
-          {stripeReady
-            ? t('Stripe ενεργό — οι αναλήψεις ανοίγουν Checkout.', 'Stripe enabled — withdrawals open Checkout.')
-            : t('Λειτουργία demo — ορίστε VITE_STRIPE_* για πραγματικές πληρωμές.', 'Demo mode — set VITE_STRIPE_* for real payments.')}
+        <h1 className={cn(WALLET_TYPO.pageTitle, a.head)}>{t('Πορτοφόλι & έσοδα', 'Wallet & Earnings')}</h1>
+        <p className={cn(WALLET_TYPO.statusNote, 'mt-1', a.muted)}>
+          {t(
+            `${formatWalletEur(WALLET_DEMO.availableEur, 'el')} διαθέσιμα · ${transactions.length} κινήσεις`,
+            `${formatWalletEur(WALLET_DEMO.availableEur, 'en')} available · ${transactions.length} transactions`,
+          )}
         </p>
+        {stripeReady && (
+          <p className={cn(WALLET_TYPO.statusNote, 'mt-2', a.muted)}>
+            {t('Οι αναλήψεις γίνονται μέσω Stripe.', 'Withdrawals go through Stripe.')}
+          </p>
+        )}
       </div>
-
-      <CopilotInlinePrompt />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card className={cn("p-4 text-white shadow-soft-md", a.balanceBg)}>
           <div className={cn("flex items-center gap-2 mb-2", a.balanceLabel)}>
             <Euro className="w-4 h-4" />
-            <h3 className={WALLET_TYPO.kpiLabel}>{t('Διαθέσιμο Υπόλοιπο', 'Available Balance')}</h3>
+            <h3 className={WALLET_TYPO.kpiLabel}>{t('Διαθέσιμο υπόλοιπο', 'Available Balance')}</h3>
           </div>
-          <p className={cn(WALLET_TYPO.kpiValue, 'mb-4')}>{formatWalletEur(WALLET_DEMO.availableEur)}</p>
+          <p className={cn(WALLET_TYPO.kpiValue, 'mb-4')}>{formatWalletEur(WALLET_DEMO.availableEur, language)}</p>
           <Button className={cn("w-full", a.withdrawBtn)} onClick={() => setShowWithdraw(true)}>
             {t('Ανάληψη χρημάτων', 'Withdraw Funds')}
           </Button>
@@ -71,7 +78,7 @@ export default function WalletPageContent() {
             <Clock className="w-4 h-4" />
             <h3 className={WALLET_TYPO.kpiLabel}>{t('Εκκρεμεί', 'Pending')}</h3>
           </div>
-          <p className={cn(WALLET_TYPO.kpiValueSecondary, 'mb-2', a.head)}>{formatWalletEur(WALLET_DEMO.pendingEur)}</p>
+          <p className={cn(WALLET_TYPO.kpiValueSecondary, 'mb-2', a.head)}>{formatWalletEur(WALLET_DEMO.pendingEur, language)}</p>
           <p className={cn(WALLET_TYPO.kpiHint, a.muted)}>
             {t('Εξοφλούνται 3-5 ημέρες μετά.', 'Clears 3-5 days after event.')}
           </p>
@@ -93,32 +100,35 @@ export default function WalletPageContent() {
 
       <Card className="mt-2">
         <div className={cn("p-4 md:p-4 border-b flex items-center justify-between", a.borderB)}>
-          <h2 className={cn(WALLET_TYPO.sectionInCard, a.head)}>{t('Πρόσφατες Συναλλαγές', 'Recent Transactions')}</h2>
-          <select
+          <h2 className={cn(WALLET_TYPO.sectionInCard, a.head)}>{t('Πρόσφατες συναλλαγές', 'Recent Transactions')}</h2>
+          <AppSelect
             className={cn("filter-select border outline-none", a.selectBg)}
             value={txFilter}
-            onChange={(e) => setTxFilter(e.target.value as typeof txFilter)}
-            aria-label={t('Φίλτρο συναλλαγών', 'Transaction filter')}
-          >
-            <option value="all">{t('Όλες', 'All Time')}</option>
-            <option value="month">{t('Αυτόν τον Μήνα', 'This Month')}</option>
-            <option value="last">{t('Προηγούμενο', 'Last Month')}</option>
-          </select>
+            onValueChange={(v) => setTxFilter(v as typeof txFilter)}
+            ariaLabel={t('Φίλτρο συναλλαγών', 'Transaction filter')}
+            options={[
+              { value: 'all', label: t('Όλες', 'All Time') },
+              { value: 'month', label: t('Αυτόν τον Μήνα', 'This Month') },
+              { value: 'last', label: t('Προηγούμενο', 'Last Month') },
+            ]}
+          />
         </div>
         <div className={a.divider}>
           {filteredTx.length === 0 ? (
             <div className="p-4">
               <EmptyState
+                character="host"
                 icon={CreditCard}
                 title={t('Καμία συναλλαγή', 'No transactions')}
-                description={t(
-                  'Δεν υπάρχουν συναλλαγές για αυτό το φίλτρο.',
-                  'No transactions match this filter.',
-                )}
-                actionLabel={t('Όλες', 'All Time')}
-                onAction={() => setTxFilter('all')}
+                actionLabel={txFilter === 'all' ? t('Εξερεύνηση', 'Explore') : t('Όλες', 'All Time')}
+                onAction={txFilter === 'all' ? () => navigate('/') : () => setTxFilter('all')}
+                secondaryLabel={t('Βρες Nakamas', 'Find Nakamas')}
+                onSecondary={() => navigate('/buddy-seek')}
                 askAi
-                askPrompt={t('Σύνοψη πορτοφολιού', 'Summarise my wallet')}
+                askPrompt={t(
+                  'Σύνοψη πορτοφολιού — demo στοιχεία μόνο',
+                  'Summarise my wallet — demo figures only',
+                )}
               />
             </div>
           ) : (
@@ -149,7 +159,7 @@ export default function WalletPageContent() {
                 </div>
                 <div className="text-right">
                   <p className={cn(WALLET_TYPO.rowTitle, tx.type === 'Payout' ? a.head : a.isDark ? 'text-emerald-400' : 'text-emerald-700')}>
-                    {tx.type === 'Payout' ? '-' : '+'}€{tx.amount.toFixed(2)}
+                    {tx.type === 'Payout' ? '−' : '+'}{formatEur(tx.amount, language, true)}
                   </p>
                 </div>
               </div>

@@ -1,8 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Ban } from 'lucide-react';
+import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search, CloudSun, Activity } from 'lucide-react';
+import { clearLoyaltyData } from '../../lib/loyaltyMetrics';
+import { useUIStore } from '../../store/uiStore';
 import { HomeHeroModeSetting } from './HomeHeroModeSetting';
+import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
+import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
+import { CARD_IMAGE_DEPTH_LABELS } from '../../lib/discoverCardImagePreview';
 import { BuddySeekPrivacySettings } from '../buddySeek/BuddySeekPrivacySettings';
 import { ChatPrivacySettingsPanel } from '../chat/ChatPrivacySettingsPanel';
+import { ChatHatSettingsPanel } from '../chat/ChatHatSettingsPanel';
+import { chatHatById } from '../../lib/chatHatStyles';
 import { Card } from '../common/Card';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
@@ -12,13 +19,23 @@ import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { pressable } from '../../lib/a11y';
 import { ThemePicker } from '../common/ThemePicker';
-import { THEME_IDS, THEME_LABELS, type ThemeId } from '../../lib/themes';
+import { THEME_LABELS, type ThemeId } from '../../lib/themes';
 import { usePageContrast } from '../../hooks/usePageContrast';
 import { toast } from 'sonner';
 import { Modal } from '../common/Modal';
 import { APP_TYPO } from '../../lib/typographyTokens';
-import { CopilotInlinePrompt } from '../copilot/CopilotInlinePrompt';
 import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
+import { resolveProfileAudience } from '../../lib/profilePrivacy';
+import { audienceLabel } from '../wall/wallText';
+import { useWallStore } from '../../store/wallStore';
+import { wallPrivacyOf } from '../../lib/audience';
+import {
+  scheduleFromCoarseAvailability,
+  serializeHomeSchedule,
+  writeStoredHomeSchedule,
+} from '../../lib/homeScheduleFilter';
+import { APP_VERSION } from '../../lib/appVersion';
+import { formatLocationArea } from '../../lib/eventDisplay';
 
 const CATEGORY_KEYS = ['liveMusic', 'theater', 'hiking', 'cinema', 'boardGames', 'wellness', 'festivals', 'workshops'] as const;
 
@@ -29,6 +46,7 @@ const NOTIF_MAP: Record<string, keyof import('../../store').UserSettings['notifi
   pushNewEvents: 'matches',
   emailMarketing: 'promos',
   emailUpdates: 'reminders',
+  pushSocial: 'social',
 };
 
 export default function SettingsPageContent() {
@@ -44,21 +62,38 @@ export default function SettingsPageContent() {
   const currentUser = useStore((s) => s.currentUser);
   const users = useStore((s) => s.users);
   const blockedUserIds = useStore((s) => s.blockedUserIds);
+  const currentUserId = useStore((s) => s.currentUser?.id);
+  const audienceLists = useWallStore((s) => s.lists);
+  const wallPrivacyByUser = useWallStore((s) => s.privacyByUser);
   const unblockUser = useStore((s) => s.unblockUser);
 
   const [show2FASetup, setShow2FASetup] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showThemePicker, setShowThemePicker] = useState(false);
   const [showHomeLayout, setShowHomeLayout] = useState(false);
+  const [showCardImage, setShowCardImage] = useState(false);
+  const cardImage = useDiscoverCardImageDepth();
+  const cardConditions = useUIStore((st) => st.cardConditions);
+  const setCardConditions = useUIStore((st) => st.setCardConditions);
   const [showAvailability, setShowAvailability] = useState(false);
   const [showBlockedUsers, setShowBlockedUsers] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [settingsSearch, setSettingsSearch] = useState('');
   const homeHeroMode = useStore((s) => s.homeHeroMode);
+  const aiHintsHidden = useUIStore((s) => s.aiHintsHidden);
+  const setAiHintsHidden = useUIStore((s) => s.setAiHintsHidden);
+  const metricsOptOut = useUIStore((s) => s.metricsOptOut);
+  const setMetricsOptOut = useUIStore((s) => s.setMetricsOptOut);
+  const privacySignal = typeof navigator !== 'undefined' && ((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true || navigator.doNotTrack === '1');
   const themePanelRef = useRef<HTMLDivElement>(null);
   const homeLayoutPanelRef = useRef<HTMLDivElement>(null);
   const availabilityPanelRef = useRef<HTMLDivElement>(null);
   const buddySeekSectionRef = useRef<HTMLDivElement>(null);
   const chatPrivacySectionRef = useRef<HTMLDivElement>(null);
+  const chatHatSectionRef = useRef<HTMLDivElement>(null);
+  const chatHatStyle = useUIStore((s) => s.chatHatStyle);
+  const customChatHats = useUIStore((s) => s.customChatHats);
+  const currentChatHat = chatHatById(chatHatStyle, customChatHats);
 
   // Keep the expandable panels next to the row that opened them (not below the fold).
   useEffect(() => {
@@ -70,13 +105,14 @@ export default function SettingsPageContent() {
     homeLayoutPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [showHomeLayout]);
 
-  // Deep-links: ?availability=1 / ?section=buddy-seek / ?section=chat
+  // Deep-links: ?availability=1 / ?section=buddy-seek / ?section=chat / ?section=chat-icon
   useEffect(() => {
     const openAvailability =
       searchParams.get('availability') === '1' || searchParams.get('section') === 'availability';
     const openBuddySeek = searchParams.get('section') === 'buddy-seek';
     const openChat = searchParams.get('section') === 'chat';
-    if (!openAvailability && !openBuddySeek && !openChat) return;
+    const openChatIcon = searchParams.get('section') === 'chat-icon';
+    if (!openAvailability && !openBuddySeek && !openChat && !openChatIcon) return;
 
     if (openAvailability) {
       setShowAvailability(true);
@@ -94,10 +130,15 @@ export default function SettingsPageContent() {
         chatPrivacySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     }
+    if (openChatIcon) {
+      requestAnimationFrame(() => {
+        chatHatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
 
     const next = new URLSearchParams(searchParams);
     next.delete('availability');
-    if (openBuddySeek || openAvailability || openChat) next.delete('section');
+    if (openBuddySeek || openAvailability || openChat || openChatIcon) next.delete('section');
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 
@@ -110,6 +151,7 @@ export default function SettingsPageContent() {
     pushNewEvents: userSettings.notificationPrefs.matches,
     emailMarketing: userSettings.notificationPrefs.promos,
     emailUpdates: userSettings.notificationPrefs.reminders,
+    pushSocial: userSettings.notificationPrefs.social !== false,
   };
 
   const categoryPrefs = Object.fromEntries(
@@ -173,16 +215,19 @@ export default function SettingsPageContent() {
     });
   };
 
-  const visibilityLabel =
-    userSettings.privacy.profileVisibility === 'public'
+  const fineProfileAudience = resolveProfileAudience(userSettings.privacy);
+  const visibilityLabel = fineProfileAudience
+    ? audienceLabel(fineProfileAudience, t, audienceLists)
+    : userSettings.privacy.profileVisibility === 'public'
       ? t('Δημόσιο', 'Public')
       : userSettings.privacy.profileVisibility === 'connections'
-        ? t('Συνδέσεις', 'Connections only')
+        ? t('Nakamas μου', 'My Nakamas')
         : t('Ιδιωτικό', 'Private');
+  const myWallPrivacy = wallPrivacyOf(wallPrivacyByUser, currentUserId ?? '');
 
   const sections = [
     {
-      title: t('Ρυθμίσεις Λογαριασμού', 'Account Settings'),
+      title: t('Ρυθμίσεις λογαριασμού', 'Account Settings'),
       items: [
         {
           icon: Globe,
@@ -191,17 +236,70 @@ export default function SettingsPageContent() {
           onClick: () => {
             const next = language === 'el' ? 'en' : 'el';
             setLanguage(next);
-            toast.message(next === 'el' ? 'Γλώσσα: Ελληνικά' : 'Language: English');
           },
         },
-        { icon: Palette, label: t('Εμφάνιση & Θέμα', 'Appearance & Theme'), value: language === 'el' ? THEME_LABELS[theme as ThemeId]?.el : THEME_LABELS[theme as ThemeId]?.en, onClick: () => setShowThemePicker(!showThemePicker) },
+        { icon: Palette, label: t('Εμφάνιση & θέμα', 'Appearance & Theme'), value: language === 'el' ? THEME_LABELS[theme as ThemeId]?.el : THEME_LABELS[theme as ThemeId]?.en, onClick: () => setShowThemePicker(!showThemePicker) },
         { icon: LayoutGrid, label: t('Προβολή αρχικής', 'Home layout'), value: homeHeroMode === 'light' ? t('Σύντομο', 'Compact') : homeHeroMode === 'rich' ? t('Πλήρες', 'Full') : t('Ισορροπημένο', 'Balanced'), onClick: () => setShowHomeLayout(!showHomeLayout) },
+        { icon: ImageIcon, label: t('Εικόνα κάρτας εκδήλωσης', 'Event card photo'), value: t(...CARD_IMAGE_DEPTH_LABELS[cardImage.depth]), onClick: () => setShowCardImage(!showCardImage) },
+        {
+          icon: CloudSun,
+          label: t('«Πριν πας» στις κάρτες', '“Before you go” on cards'),
+          value:
+            cardConditions === 'always'
+              ? t('Σε κάθε εκδήλωση', 'On every event')
+              : cardConditions === 'off'
+                ? t('Κρυφό', 'Hidden')
+                : t('Όταν υπάρχει πρόγνωση', 'When there is a forecast'),
+          // One tap moves to the next choice, like Language.
+          onClick: () => setCardConditions(cardConditions === 'forecast' ? 'always' : cardConditions === 'always' ? 'off' : 'forecast'),
+        },
+        {
+          icon: MessageCircle,
+          label: t('Εικονίδιο συνομιλιών', 'Chat icon'),
+          value: currentChatHat ? t(currentChatHat.labelEl, currentChatHat.labelEn) : t('Σκίτσο κάτοψη', 'Drawn plan view'),
+          onClick: () => {
+            chatHatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          },
+        },
+        {
+          icon: Bot,
+          label: t('Προτάσεις Nakamas AI στις σελίδες', 'Nakamas AI suggestions on pages'),
+          value: aiHintsHidden ? t('Κρυμμένες', 'Hidden') : t('Ορατές', 'Shown'),
+          onClick: () => {
+            setAiHintsHidden(!aiHintsHidden);
+            toast.message(aiHintsHidden ? t('Οι προτάσεις AI εμφανίζονται ξανά', 'AI suggestions are shown again') : t('Οι προτάσεις AI κρύφτηκαν', 'AI suggestions hidden'));
+          },
+        },
+        {
+          // Φ29 — anonymous counters only (no id, no pages, no names): see src/lib/loyaltyCore.ts.
+          icon: Activity,
+          label: t('Ανώνυμα στατιστικά επιστροφής', 'Anonymous return statistics'),
+          value: privacySignal
+            ? t('Ανενεργά (ο browser ζητά απόρρητο)', 'Off (your browser asks for privacy)')
+            : metricsOptOut
+              ? t('Ανενεργά', 'Off')
+              : t('Ενεργά — χωρίς αναγνωριστικό', 'On — no identifier'),
+          onClick: () => {
+            if (privacySignal) {
+              toast.message(t('Ο browser σου στέλνει σήμα απορρήτου (GPC/DNT): δεν στέλνουμε τίποτα.', 'Your browser sends a privacy signal (GPC/DNT): we send nothing.'));
+              return;
+            }
+            const next = !metricsOptOut;
+            setMetricsOptOut(next);
+            if (next) clearLoyaltyData();
+            toast.message(
+              next
+                ? t('Δεν στέλνεται πια τίποτα — και σβήστηκε ό,τι κρατούσε η συσκευή.', 'Nothing is sent any more — and what this device kept was erased.')
+                : t('Στέλνονται μόνο: ενεργή μέρα, εβδομάδα πρώτης χρήσης και πλήθος βασικών ενεργειών. Κανένα όνομα ή αναγνωριστικό.', 'Only sent: active day, first-use week and counts of key actions. No name or identifier.'),
+            );
+          },
+        },
         {
           icon: CreditCard,
-          label: t('Μέθοδοι Πληρωμής', 'Payment Methods'),
+          label: t('Μέθοδοι πληρωμής', 'Payment Methods'),
           value: t('Σύντομα', 'Soon'),
           onClick: () =>
-            handleComingSoon(t('Μέθοδοι Πληρωμής', 'Payment Methods'), {
+            handleComingSoon(t('Μέθοδοι πληρωμής', 'Payment Methods'), {
               path: '/wallet',
               actionLabel: t('Πορτοφόλι', 'Wallet'),
               hintEl: 'Εν τω μεταξύ δες το πορτοφόλι και τις κινήσεις σου.',
@@ -211,9 +309,15 @@ export default function SettingsPageContent() {
       ],
     },
     {
-      title: t('Απόρρητο & Ασφάλεια', 'Privacy & Security'),
+      title: t('Απόρρητο & ασφάλεια', 'Privacy & Security'),
       items: [
-        { icon: Eye, label: t('Ορατότητα Προφίλ', 'Profile Visibility'), value: visibilityLabel, onClick: () => navigate('/profile') },
+        { icon: Eye, label: t('Ορατότητα προφίλ', 'Profile Visibility'), value: visibilityLabel, onClick: () => navigate('/profile?tab=privacy') },
+        {
+          icon: Newspaper,
+          label: t('Τοίχος & κοινό δημοσιεύσεων', 'Wall & post audience'),
+          value: audienceLabel(myWallPrivacy.defaultAudience, t, audienceLists),
+          onClick: () => navigate('/profile?tab=privacy#wall-privacy'),
+        },
         {
           icon: Ban,
           label: t('Μπλοκαρισμένοι', 'Blocked Users'),
@@ -229,13 +333,13 @@ export default function SettingsPageContent() {
     {
       title: t('Ειδοποιήσεις', 'Notifications'),
       items: [
-        { icon: Bell, label: t('Προτιμήσεις Ειδοποιήσεων', 'Notification Preferences'), value: t('Προσαρμοσμένες', 'Custom'), onClick: () => setShowNotifications(!showNotifications) },
+        { icon: Bell, label: t('Προτιμήσεις ειδοποιήσεων', 'Notification Preferences'), value: t('Προσαρμοσμένες', 'Custom'), onClick: () => setShowNotifications(!showNotifications) },
       ],
     },
   ];
 
   usePublishPageSnapshot({
-    titleEl: 'Ρυθμίσεις & Απόρρητο',
+    titleEl: 'Ρυθμίσεις & απόρρητο',
     titleEn: 'Settings & Privacy',
     summaryEl: 'Θέμα, απόρρητο, ειδοποιήσεις, διαθεσιμότητα',
     summaryEn: 'Theme, privacy, notifications, availability',
@@ -244,21 +348,37 @@ export default function SettingsPageContent() {
   return (
     <div className="max-w-full mx-auto space-y-4 animate-in slide-in-from-bottom-4 duration-500 fade-in">
       <div className="mb-2">
-        <h1 className={cn(APP_TYPO.pageTitle, a.head)}>{t('Ρυθμίσεις & Απόρρητο', 'Settings & Privacy')}</h1>
-        <p className={cn(APP_TYPO.pageSub, "mt-1", a.sub)}>{t('Διαχειριστείτε τον λογαριασμό σας', 'Manage your account')}</p>
+        <h1 className={cn(APP_TYPO.pageTitle, a.head)}>{t('Ρυθμίσεις & απόρρητο', 'Settings & Privacy')}</h1>
       </div>
 
-      <CopilotInlinePrompt />
+      <div className="relative">
+        <Search className={cn('absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none', a.muted)} aria-hidden />
+        <input
+          type="search"
+          value={settingsSearch}
+          onChange={(e) => setSettingsSearch(e.target.value)}
+          placeholder={t('Αναζήτηση ρύθμισης…', 'Search settings…')}
+          aria-label={t('Αναζήτηση ρύθμισης', 'Search settings')}
+          className={cn('search-control w-full h-9 pl-9 pr-3 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand/40', a.inputBg)}
+        />
+      </div>
 
-      {sections.map((section, idx) => (
+      {sections.map((section, idx) => {
+        const items = settingsSearch.trim()
+          ? section.items.filter((item) =>
+              item.label.toLowerCase().includes(settingsSearch.trim().toLowerCase()),
+            )
+          : section.items;
+        if (items.length === 0) return null;
+        return (
         <div key={idx} className="space-y-3">
-          <h2 className={cn("text-xs font-bold tracking-wider uppercase mb-3", a.sectionHead)}>{section.title}</h2>
+          <h2 className={cn("text-xs font-bold tracking-wider mb-3", a.sectionHead)}>{section.title}</h2>
           <Card className={a.divider}>
             <div className={cn("divide-y", a.divider)}>
-              {section.items.map((item, i) => {
+              {items.map((item, i) => {
                 const Icon = item.icon;
                 return (
-                  <div key={i} {...(item.onClick ? pressable<HTMLDivElement>(() => item.onClick!()) : {})} className={cn("flex items-center justify-between p-4 transition-colors", item.onClick ? cn("cursor-pointer", a.itemHover) : '')}>
+                  <div key={i} {...(item.onClick ? pressable<HTMLDivElement>(() => item.onClick!()) : {})} className={cn("flex items-center justify-between p-4 transition-colors", cn("cursor-pointer", a.itemHover))}>
                     <div className="flex items-center gap-3">
                       <Icon className={cn("w-4 h-4", a.muted)} />
                       <span className={cn("text-sm font-medium", a.head)}>{item.label}</span>
@@ -274,13 +394,7 @@ export default function SettingsPageContent() {
           {idx === 0 && showThemePicker && (
             <div ref={themePanelRef} className="scroll-mt-24">
               <Card className="p-5">
-                <h3 className={cn("font-bold text-sm mb-3", a.head)}>{t('Επιλογή Θέματος', 'Choose Theme')}</h3>
-                <p className={cn("text-xs font-medium mb-4", a.sub)}>
-                  {t(
-                    `${THEME_IDS.length} επαγγελματικά θέματα — επιλέξτε αυτό που σας ταιριάζει`,
-                    `${THEME_IDS.length} polished themes — pick what fits you best`,
-                  )}
-                </p>
+                <h3 className={cn("font-bold text-sm mb-3", a.head)}>{t('Επιλογή θέματος', 'Choose Theme')}</h3>
                 <ThemePicker variant="grid" />
               </Card>
             </div>
@@ -288,24 +402,34 @@ export default function SettingsPageContent() {
           {idx === 0 && showHomeLayout && (
             <div ref={homeLayoutPanelRef} className="scroll-mt-24">
               <Card className="p-5">
-                <h3 className={cn("font-bold text-sm mb-1", a.head)}>{t('Προβολή αρχικής', 'Home layout')}</h3>
-                <p className={cn("text-xs font-medium mb-4", a.sub)}>
-                  {t(
-                    'Επιλέξτε πόσο πλούσιο είναι το hero στην αρχική — ισχύει σε όλα τα θέματα.',
-                    'Choose how rich the home hero is — applies across all themes.',
-                  )}
-                </p>
+                <h3 className={cn("font-bold text-sm mb-3", a.head)}>{t('Προβολή αρχικής', 'Home layout')}</h3>
                 <HomeHeroModeSetting />
               </Card>
             </div>
           )}
+          {idx === 0 && showCardImage && (
+            <div className="scroll-mt-24">
+              <Card className="p-5">
+                <h3 className={cn("font-bold text-sm mb-3", a.head)}>{t('Εικόνα κάρτας εκδήλωσης', 'Event card photo')}</h3>
+                <DiscoverCardImagePicker expanded depth={cardImage.depth} options={cardImage.options} onChange={cardImage.setDepth} />
+              </Card>
+            </div>
+          )}
+          {idx === 0 && (
+            <div ref={chatHatSectionRef} className="scroll-mt-24">
+              <Card className="p-5">
+                <ChatHatSettingsPanel />
+              </Card>
+            </div>
+          )}
         </div>
-      ))}
+        );
+      })}
 
       <div ref={buddySeekSectionRef}>
         <BuddySeekPrivacySettings />
       </div>
-      <div ref={chatPrivacySectionRef}>
+      <div ref={chatPrivacySectionRef} className="scroll-mt-24">
         <ChatPrivacySettingsPanel />
       </div>
 
@@ -318,7 +442,7 @@ export default function SettingsPageContent() {
         {blockedUserIds.length === 0 ? (
           <p className={cn('card-copy', a.sub)}>
             {t(
-              'Δεν έχετε αποκλείσει κάποιον. Από τις συνδέσεις μπορείτε να αποκλείσετε χρήστες.',
+              'Δεν έχεις αποκλείσει κανέναν. Από τις συνδέσεις μπορείς να αποκλείσεις χρήστες.',
               'You have not blocked anyone. You can block users from Connections.',
             )}
           </p>
@@ -336,7 +460,7 @@ export default function SettingsPageContent() {
                 >
                   <div className="min-w-0">
                     <p className={cn('text-sm font-bold truncate', a.head)}>{u?.name ?? id}</p>
-                    {u?.city && <p className={cn('text-xs', a.sub)}>{u.city}</p>}
+                    {u?.city && <p className={cn('text-xs', a.sub)}>{formatLocationArea(u.city, language)}</p>}
                   </div>
                   <Button
                     variant="outline"
@@ -373,8 +497,8 @@ export default function SettingsPageContent() {
           </h3>
           <p className={cn("card-copy mb-4", a.sub)}>
             {twoFactorEnabled
-              ? t('Το 2FA είναι ενεργό. Μπορείτε να το απενεργοποιήσετε αν χρειαστεί.', '2FA is active. You can disable it if needed.')
-              : t('Προσθέστε ένα επιπλέον επίπεδο ασφάλειας', 'Add an extra layer of security')}
+              ? t('Το 2FA είναι ενεργό. Μπορείς να το απενεργοποιήσεις αν χρειαστεί.', '2FA is active. You can disable it if needed.')
+              : t('Πρόσθεσε ένα επιπλέον επίπεδο ασφάλειας', 'Add an extra layer of security')}
           </p>
           {twoFactorEnabled ? (
             <Button
@@ -407,10 +531,11 @@ export default function SettingsPageContent() {
       {showNotifications && (
         <div className="space-y-4">
           <Card className="p-5">
-            <h3 className={cn("font-bold text-sm mb-4", a.head)}>{t('Γενικές Ειδοποιήσεις', 'General Notifications')}</h3>
+            <h3 className={cn("font-bold text-sm mb-4", a.head)}>{t('Γενικές ειδοποιήσεις', 'General Notifications')}</h3>
             <div className="space-y-3">
               {[
                 { key: 'pushMessages', label: t('Μηνύματα ομάδας', 'Group messages') },
+                { key: 'pushSocial', label: t('Δραστηριότητα τοίχου (σχόλια, αντιδράσεις, ετικέτες)', 'Wall activity (comments, reactions, tags)') },
                 { key: 'pushReminders', label: t('Υπενθυμίσεις', 'Event reminders') },
                 { key: 'pushGroupUpdates', label: t('Ενημερώσεις ομάδας', 'Group updates') },
                 { key: 'pushNewEvents', label: t('Νέες εκδηλώσεις', 'New events nearby') },
@@ -431,6 +556,38 @@ export default function SettingsPageContent() {
                   </button>
                 </label>
               ))}
+            </div>
+            <div className="mt-4 border-t border-border pt-3">
+              <p className={cn('mb-2 text-xs font-bold', a.head)}>{t('Σύνοψη', 'Digest')}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ['morning', 'Πρωί', 'Morning'],
+                    ['afternoon', 'Απόγευμα', 'Afternoon'],
+                    ['off', 'Όλες μία-μία', 'Every item'],
+                  ] as const
+                ).map(([key, el, en]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={(userSettings.notificationPrefs.digest ?? 'morning') === key}
+                    onClick={() => {
+                      updateUserSettings({
+                        notificationPrefs: { ...userSettings.notificationPrefs, digest: key },
+                      });
+                      toast.success(t('Οι προτιμήσεις αποθηκεύτηκαν', 'Preferences saved'));
+                    }}
+                    className={cn(
+                      'filter-chip inline-flex h-[1.75rem] items-center rounded-full border px-3 text-xs font-bold leading-none',
+                      (userSettings.notificationPrefs.digest ?? 'morning') === key
+                        ? 'border-accent bg-accent text-accent-fg'
+                        : 'border-border bg-surface-raised text-ink',
+                    )}
+                  >
+                    {t(el, en)}
+                  </button>
+                ))}
+              </div>
             </div>
           </Card>
 
@@ -465,14 +622,14 @@ export default function SettingsPageContent() {
       )}
 
       <div ref={availabilityPanelRef}>
-        <h2 className={cn("text-xs font-bold tracking-wider uppercase mb-3", a.sectionHead)}>{tu('Διαθεσιμότητα', 'Availability')}</h2>
+        <h2 className={cn("text-xs font-bold tracking-wider mb-3", a.sectionHead)}>{tu('Διαθεσιμότητα', 'Availability')}</h2>
         <Card className={a.divider}>
           <div
             className={cn("flex items-center justify-between p-4 cursor-pointer transition-colors", a.itemHover)}
             {...pressable<HTMLDivElement>(() => setShowAvailability(!showAvailability))}
             aria-expanded={showAvailability}
           >
-            <span className={cn("text-sm font-medium", a.head)}>{t('Πότε είστε διαθέσιμοι', 'When you are available')}</span>
+            <span className={cn("text-sm font-medium", a.head)}>{t('Η διαθεσιμότητά σου', 'When you are available')}</span>
             <Badge variant="neutral">{userSettings.availability.length} {t('χρονοθήκες', 'slots')}</Badge>
           </div>
           {showAvailability && (
@@ -494,6 +651,29 @@ export default function SettingsPageContent() {
                   {slot.label}
                 </button>
               ))}
+              <div className="basis-full pt-2 space-y-1.5">
+                <button
+                  type="button"
+                  disabled={userSettings.availability.length === 0}
+                  onClick={() => {
+                    const next = scheduleFromCoarseAvailability(userSettings.availability);
+                    writeStoredHomeSchedule(next, currentUser?.id);
+                    const encoded = serializeHomeSchedule(next);
+                    const params = new URLSearchParams();
+                    if (encoded.wd) params.set('wd', encoded.wd);
+                    if (encoded.tw) params.set('tw', encoded.tw);
+                    if (encoded.hrs) params.set('hrs', encoded.hrs);
+                    if (encoded.on) params.set('on', encoded.on);
+                    navigate(params.toString() ? `/?${params.toString()}` : '/');
+                    toast.success(
+                      t('Εφαρμόστηκε στην ανακάλυψη', 'Applied to Discover'),
+                    );
+                  }}
+                  className="text-xs font-bold text-accent min-h-8 disabled:opacity-40"
+                >
+                  {t('Εφαρμογή στην ανακάλυψη', 'Apply to Discover')}
+                </button>
+              </div>
             </div>
           )}
         </Card>
@@ -501,7 +681,7 @@ export default function SettingsPageContent() {
 
       {/* Active Sessions */}
       <div>
-        <h2 className={cn("text-xs font-bold tracking-wider uppercase mb-3", a.sectionHead)}>{tu('Ενεργές Συνεδρίες', 'Active Sessions')}</h2>
+        <h2 className={cn("text-xs font-bold tracking-wider mb-3", a.sectionHead)}>{tu('Ενεργές Συνεδρίες', 'Active Sessions')}</h2>
         <Card>
           <div className={cn("divide-y", a.divider)}>
             <div className="flex items-center justify-between p-4">
@@ -519,12 +699,12 @@ export default function SettingsPageContent() {
                 <Laptop className={cn("w-4 h-4", a.muted)} />
                 <div>
                   <span className={cn("text-sm font-medium", a.head)}>{t('Chrome • Windows (demo)', 'Chrome • Windows (demo)')}</span>
-                  <p className={cn("text-xs font-medium", a.muted)}>{t('Αθήνα, GR', 'Athens, GR')} • 2h {t('πριν', 'ago')}</p>
+                  <p className={cn("text-xs font-medium", a.muted)}>{t('Αθήνα · πριν από 2 ώρες', 'Athens, GR • 2h ago')}</p>
                 </div>
               </div>
               <button
                 type="button"
-                className="text-2xs font-bold text-red-500 hover:text-red-700"
+                className="tap-area-y text-2xs font-bold text-red-500 hover:text-red-700"
                 onClick={() => toast.success(t('Η συνεδρία τερματίστηκε (demo)', 'Session ended (demo)'))}
               >
                 {t('Αποσύνδεση', 'Log out')}
@@ -536,14 +716,14 @@ export default function SettingsPageContent() {
 
       {/* Data Export */}
       <div>
-        <h2 className={cn("text-xs font-bold tracking-wider uppercase mb-3", a.sectionHead)}>{tu('Δεδομένα', 'Data')}</h2>
+        <h2 className={cn("text-xs font-bold tracking-wider mb-3", a.sectionHead)}>{tu('Δεδομένα', 'Data')}</h2>
         <Card className="p-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <Download className={cn("w-4 h-4", a.muted)} />
               <div>
                 <span className={cn("text-sm font-medium", a.head)}>{t('Εξαγωγή δεδομένων', 'Export your data')}</span>
-                <p className={cn("text-xs font-medium", a.muted)}>{t('Κατεβάστε αντίγραφο', 'Download a copy of your data')}</p>
+                <p className={cn("text-xs font-medium", a.muted)}>{t('Κατέβασε αντίγραφο', 'Download a copy of your data')}</p>
               </div>
             </div>
             <Button variant="outline" size="sm" className="text-xs" onClick={handleExportData}>{t('Λήψη', 'Download')}</Button>
@@ -598,7 +778,7 @@ export default function SettingsPageContent() {
       <div className="text-center pt-2 pb-4">
         <div className={cn("flex items-center justify-center gap-1 text-xs font-medium", a.isDark ? "text-gray-600" : "text-gray-300")}>
           <Info className="w-3 h-3" aria-hidden />
-          <span>{t('Nakamas έκδ. 1.2.0 · Build 2026.07', 'Nakamas v1.2.0 · Build 2026.07')}</span>
+          <span>{t(`Nakamas έκδ. ${APP_VERSION}`, `Nakamas v${APP_VERSION}`)}</span>
         </div>
       </div>
     </div>

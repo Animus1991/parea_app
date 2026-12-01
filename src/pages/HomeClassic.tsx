@@ -1,34 +1,39 @@
+import { DiscoverCardImagePicker } from "../components/home/DiscoverCardImagePicker";
 import { useEffect } from "react";
-import { CopilotInlinePrompt } from '../components/copilot/CopilotInlinePrompt';
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import { EventCard } from "../components/events/EventCard";
 import { EventCardSkeleton } from "../components/common/Skeleton";
-import { Map as MapIcon, CalendarX } from "lucide-react";
+import { CalendarX } from "lucide-react";
 import { EmptyState } from "../components/common/EmptyState";
 import { useHomeTheme } from "../hooks/useHomeTheme";
 import { useThemeStyles } from "../hooks/useThemeStyles";
-import { EventStories } from "../components/home/EventStories";
 import { HomeLoggedInHero } from "../components/home/HomeLoggedInHero";
-import { HomePendingFeedbackBanner } from "../components/home/HomePendingFeedbackBanner";
 import { HomeVerifyBanner } from "../components/home/HomeVerifyBanner";
-import { HomeBelowFold } from "../components/home/HomeBelowFold";
-import { HomeBuddySeekStrip } from "../components/buddySeek/HomeBuddySeekStrip";
 import { getTimeGreeting, getMotivation } from "../lib/homeGreeting";
 import { HomeSearchDropdown } from "../components/home/HomeSearchDropdown";
 import { useOnboardingWelcome } from "../hooks/useOnboardingWelcome";
+import { useHomeHeroGate } from "../hooks/useHomeHeroGate";
 import { HomeOnboardingWelcomeBanner } from "../components/home/HomeOnboardingWelcomeBanner";
 import { HomeContinueStrip } from "../components/home/HomeContinueStrip";
+import { HomeNextNightCard } from "../components/home/HomeNextNightCard";
+import { HomeWeekCard } from "../components/home/HomeWeekCard";
 import { HomeFiltersSection } from "../components/home/HomeFiltersSection";
 import { HomeMobileFilterSheet } from "../components/home/HomeMobileFilterSheet";
+import { HomeFeedToolbar } from "../components/home/HomeFeedToolbar";
+import { HomeDiscoverEnrichment } from "../components/home/HomeDiscoverEnrichment";
+import { CollectionsRail } from "../components/outings/CollectionsRail";
 import { useHomePageController } from "../hooks/useHomePageController";
 import { cn } from "../lib/utils";
+import { emptyHomeSchedule, isScheduleFilterActive } from "../lib/homeScheduleFilter";
+import { useDiscoverCardImageDepth } from "../hooks/useDiscoverCardImageDepth";
 
 export default function HomeClassic() {
   const h = useHomeTheme();
   const tok = useThemeStyles();
   const navigate = useNavigate();
   const { showWelcome, dismissWelcome } = useOnboardingWelcome();
+  const homeGate = useHomeHeroGate(showWelcome);
   const ctrl = useHomePageController();
   const {
     t,
@@ -38,13 +43,20 @@ export default function HomeClassic() {
     setShowSearchSuggestions,
     filterSheetOpen,
     setFilterSheetOpen,
+    filtersExpanded,
+    filtersOpen,
+    toggleFilters,
     seekingHostOnly,
     setSeekingHostOnly,
     visibleEvents,
+    shownEvents,
     hasMoreEvents,
+    loadMoreEvents,
+    quietReveal,
+    quietRevealOnCount,
+    filterBadgeCount,
     searchRef,
     loadMoreRef,
-    scrollToFilters,
     storyEvents,
     seekingHostEvents,
     feed,
@@ -71,14 +83,17 @@ export default function HomeClassic() {
     setSortParam,
     sortedEvents,
     hasActiveFilters,
-    activeFilterCount,
     activeMood,
     handleSelectMood,
+    schedule,
+    setSchedule,
     isLoading,
     isError,
     refetch,
   } = feed;
 
+  const { depth: imageDepth, setDepth: setImageDepth, options: imageDepthOptions } =
+    useDiscoverCardImageDepth();
   const currentUser = feed.currentUser;
 
   useEffect(() => {
@@ -108,84 +123,67 @@ export default function HomeClassic() {
         }
       />
 
+      <HomeNextNightCard />
+      <HomeWeekCard />
       <HomeContinueStrip />
 
-      <EventStories events={storyEvents} />
-
-      <CopilotInlinePrompt />
-
-      <HomeBuddySeekStrip />
-
-      {showWelcome && (
+      {homeGate === 'verify' && <HomeVerifyBanner />}
+      {homeGate === 'welcome' && (
         <HomeOnboardingWelcomeBanner useClassicTokens onDismiss={dismissWelcome} />
       )}
-      <HomeVerifyBanner />
-      <HomePendingFeedbackBanner />
+      <HomeDiscoverEnrichment storyEvents={storyEvents} />
 
-      <HomeFiltersSection
-        activeCategory={activeCategory}
-        setActiveCategory={setActiveCategory}
-        tagFilter={tagFilter}
-        setTagFilter={setTagFilter}
-        priceFilter={priceFilter}
-        setPriceFilter={setPriceFilter}
-        dateFilter={dateFilter}
-        setDateFilter={setDateFilter}
-        safetyFilter={safetyFilter}
-        setSafetyFilter={setSafetyFilter}
-        radiusFilter={radiusFilter}
-        setRadiusFilter={setRadiusFilter}
-        sortParam={sortParam}
-        setSortParam={setSortParam}
-        seekingHostOnly={seekingHostOnly}
-        onToggleSeekingHostOnly={() => setSeekingHostOnly((v) => !v)}
-        showSeekingHostChip={seekingHostEvents.length > 0}
-        hasActiveFilters={hasActiveFilters || seekingHostOnly}
-        onClearAll={handleClearAll}
-        onOpenMobileFilters={() => setFilterSheetOpen(true)}
-        activeFilterCount={activeFilterCount}
-        activeMood={activeMood}
-        onSelectMood={handleSelectMood}
-      />
-
-      {/* Events Grid */}
       <section>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-4">
-          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-4">
-            <div className="flex gap-2">
-              <button
-                onClick={() => setFeedType("For You")}
-                className={`filter-chip px-4 text-xs font-bold transition-all duration-200 rounded-full ${feedType === "For You" ? h.feedTabActive : h.feedTabInactive}`}
-              >
-                {t("home.feed.for_you", "Για Σένα")}
-              </button>
-              <button
-                onClick={() => setFeedType("Discover")}
-                className={`filter-chip px-4 text-xs font-bold transition-all duration-200 rounded-full ${feedType === "Discover" ? h.feedTabActive : h.feedTabInactive}`}
-              >
-                {t("home.feed.discover", "Ανακάλυψε")}
-              </button>
-            </div>
-            {!isLoading && sortedEvents.length > 0 && (
-              <p className="text-xs font-semibold text-ink-muted">
-                {sortedEvents.length === 1
-                  ? t("1 αποτέλεσμα", "1 result")
-                  : t(`${sortedEvents.length} αποτελέσματα`, `${sortedEvents.length} results`)}
-              </p>
-            )}
-          </div>
+        <HomeFeedToolbar
+          feedType={feedType}
+          setFeedType={setFeedType}
+          resultCount={shownEvents.length}
+          isLoading={isLoading}
+          tabClassName={(active) =>
+            cn(
+              'filter-chip px-4 text-xs font-bold leading-none whitespace-nowrap transition-all duration-200 rounded-full',
+              active ? h.feedTabActive : h.feedTabInactive,
+            )
+          }
+          mapClassName={tok.isDark ? 'border-gray-600/50 text-gray-300' : 'border-gray-200 text-ink-muted'}
+          filtersOpen={filtersOpen}
+          onToggleFilters={toggleFilters}
+          activeFilterCount={filterBadgeCount}
+        />
 
-          <div className={cn('flex p-0.5 rounded-full w-fit border', tok.isDark ? 'bg-gray-800/50 border-gray-600/50' : 'bg-gray-50 border-gray-100')}>
-            <button
-              onClick={() => navigate("/nearby")}
-              className={cn('p-1.5 rounded-lg transition-colors', h.feedTabInactive)}
-              title={t("Άνοιγμα Χάρτη", "Open Map")}
-              aria-label={t("Άνοιγμα Χάρτη", "Open Map")}
-            >
-              <MapIcon className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        <HomeFiltersSection
+          activeCategory={activeCategory}
+          setActiveCategory={setActiveCategory}
+          tagFilter={tagFilter}
+          setTagFilter={setTagFilter}
+          priceFilter={priceFilter}
+          setPriceFilter={setPriceFilter}
+          dateFilter={dateFilter}
+          setDateFilter={setDateFilter}
+          safetyFilter={safetyFilter}
+          setSafetyFilter={setSafetyFilter}
+          radiusFilter={radiusFilter}
+          setRadiusFilter={setRadiusFilter}
+          sortParam={sortParam}
+          setSortParam={setSortParam}
+          seekingHostOnly={seekingHostOnly}
+          onToggleSeekingHostOnly={() => setSeekingHostOnly((v) => !v)}
+          showSeekingHostChip={seekingHostEvents.length > 0}
+          hasActiveFilters={hasActiveFilters || quietRevealOnCount > 0}
+          onClearAll={handleClearAll}
+          activeMood={activeMood}
+          onSelectMood={handleSelectMood}
+          expanded={filtersExpanded}
+          schedule={schedule}
+          setSchedule={setSchedule}
+          quietReveal={quietReveal}
+        />
+
+        <DiscoverCardImagePicker
+          depth={imageDepth}
+          options={imageDepthOptions}
+          onChange={setImageDepth}
+        />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {isLoading ? (
@@ -195,9 +193,9 @@ export default function HomeClassic() {
           ) : isError && sortedEvents.length === 0 ? (
             <div className="col-span-1 sm:col-span-2 lg:col-span-3">
               <EmptyState
+                character="helper"
                 icon={CalendarX}
                 title={t("Αδυναμία φόρτωσης εκδηλώσεων", "Could not load events")}
-                description={t("Εμφανίζονται τα αποθηκευμένα δεδομένα όταν είναι διαθέσιμα.", "Cached data is shown when available.")}
                 actionLabel={t("Επανάληψη", "Retry")}
                 onAction={() => { void refetch(); }}
               />
@@ -205,31 +203,37 @@ export default function HomeClassic() {
           ) : sortedEvents.length === 0 ? (
             <div className="col-span-1 sm:col-span-2 lg:col-span-3">
               <EmptyState
+                character="explorer"
                 icon={CalendarX}
-                title={t("home.feed.no_events", "Δεν βρέθηκαν εκδηλώσεις για τα κριτήριά σας.")}
-                description={t(
-                  'Δοκιμάστε να αλλάξετε φίλτρα ή κατηγορία — ή δες τι γίνεται κοντά σου.',
-                  'Try changing filters or category — or see what’s nearby.',
-                )}
+                title={t("home.feed.no_events", "Δεν βρέθηκαν εκδηλώσεις για τα κριτήριά σου.")}
+                description={isScheduleFilterActive(schedule) ? t('Καμία βραδιά σε αυτές τις ώρες.', 'No nights in these hours.') : undefined}
                 actionLabel={
-                  hasActiveFilters || seekingHostOnly
-                    ? t('Εκκαθάριση φίλτρων', 'Clear filters')
-                    : t('Στον χάρτη', 'On the map')
+                  isScheduleFilterActive(schedule)
+                    ? t('Διεύρυνε τις ώρες', 'Widen hours')
+                    : hasActiveFilters || quietRevealOnCount > 0
+                      ? t('Εκκαθάριση φίλτρων', 'Clear filters')
+                      : t('Στον χάρτη', 'On the map')
                 }
                 onAction={
-                  hasActiveFilters || seekingHostOnly
-                    ? handleClearAll
-                    : () => navigate('/nearby')
+                  isScheduleFilterActive(schedule)
+                    ? () => setSchedule(emptyHomeSchedule())
+                    : hasActiveFilters || quietRevealOnCount > 0
+                      ? handleClearAll
+                      : () => navigate('/nearby')
                 }
                 secondaryLabel={
-                  hasActiveFilters || seekingHostOnly
-                    ? t('Στον χάρτη', 'On the map')
-                    : t('Κατηγορίες', 'Categories')
+                  isScheduleFilterActive(schedule)
+                    ? t('Εκκαθάριση φίλτρων', 'Clear filters')
+                    : hasActiveFilters || quietRevealOnCount > 0
+                      ? t('Στον χάρτη', 'On the map')
+                      : t('Κατηγορίες', 'Categories')
                 }
                 onSecondary={
-                  hasActiveFilters || seekingHostOnly
-                    ? () => navigate('/nearby')
-                    : () => navigate('/categories')
+                  isScheduleFilterActive(schedule)
+                    ? handleClearAll
+                    : hasActiveFilters || quietRevealOnCount > 0
+                      ? () => navigate('/nearby')
+                      : () => navigate('/categories')
                 }
               />
             </div>
@@ -241,7 +245,7 @@ export default function HomeClassic() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3, delay: index * 0.05 }}
               >
-                <EventCard event={event} />
+                <EventCard event={event} imageDepth={imageDepth} />
               </motion.div>
             ))
           )}
@@ -249,27 +253,30 @@ export default function HomeClassic() {
 
         {!isLoading && hasMoreEvents && (
           <div ref={loadMoreRef} className="flex justify-center mt-4 py-4">
-            <div className={cn('w-6 h-6 border-2 border-current border-t-transparent rounded-full animate-spin', tok.accentText)} />
+            <button
+              type="button"
+              onClick={loadMoreEvents}
+              className={cn(
+                'inline-flex min-h-8 items-center justify-center rounded-full border border-border bg-surface-raised px-4 text-xs font-bold',
+                tok.accentText,
+              )}
+            >
+              {t('Φόρτωσε περισσότερα', 'Load more')}
+            </button>
           </div>
         )}
       </section>
 
-      <HomeBelowFold
-        useClassicTokens
-        onScrollToCategories={scrollToFilters}
-        seekingHostEvents={seekingHostEvents}
-        seekingHostOnly={seekingHostOnly}
-        onToggleSeekingHostOnly={() => setSeekingHostOnly((v) => !v)}
-        stepCardClass={h.card}
-        stepCircleClass={h.stepBadge}
-        stepTitleClass={h.stepTitle}
-        stepBodyClass={h.stepBody}
-      />
+      {!isLoading && shownEvents.length > 0 && (
+        <CollectionsRail
+          excludeEventIds={shownEvents.map((event) => event.id)}
+        />
+      )}
 
       <HomeMobileFilterSheet
         open={filterSheetOpen}
         onClose={() => setFilterSheetOpen(false)}
-        activeCount={activeFilterCount}
+        activeCount={filterBadgeCount}
         onClear={() => {
           handleClearAll();
           setFilterSheetOpen(false);
@@ -280,6 +287,22 @@ export default function HomeClassic() {
         setDateFilter={setDateFilter}
         radiusFilter={radiusFilter}
         setRadiusFilter={setRadiusFilter}
+        safetyFilter={safetyFilter}
+        setSafetyFilter={setSafetyFilter}
+        sortParam={sortParam}
+        setSortParam={setSortParam}
+        seekingHostOnly={seekingHostOnly}
+        onToggleSeekingHostOnly={() => setSeekingHostOnly((v) => !v)}
+        showSeekingHostChip={seekingHostEvents.length > 0}
+        activeCategory={activeCategory}
+        setActiveCategory={setActiveCategory}
+        tagFilter={tagFilter}
+        setTagFilter={setTagFilter}
+        activeMood={activeMood}
+        onSelectMood={handleSelectMood}
+        schedule={schedule}
+        setSchedule={setSchedule}
+        quietReveal={quietReveal}
       />
     </div>
   );

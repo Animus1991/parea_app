@@ -8,6 +8,9 @@ import { shouldRevealMemberPhoto, getPhotoPlaceholder } from '../../lib/photoRev
 import { cn } from '../../lib/utils';
 import { redundantClick } from '../../lib/a11y';
 import type { Event, Group } from '../../types';
+import { GroupInsights } from '../outings/GroupInsights';
+import { useCategoryLabel } from '../../hooks/useCategoryLabel';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
 
 export type EventDetailGroupAccent = 'classic' | 'vibrant' | 'neon' | 'bento';
 
@@ -146,8 +149,14 @@ export function EventDetailGroupCard({
   darkSurface = false,
 }: EventDetailGroupCardProps) {
   const { t } = useLanguage();
+  const categoryLabel = useCategoryLabel();
   const users = useStore((s) => s.users);
+  const meId = useStore((s) => s.currentUser?.id);
   const tok = (darkSurface ? DARK : LIGHT)[accent];
+  // Φ27 — members go straight to «Η βραδιά μας»; everyone else to the join flow.
+  const isMember = Boolean(meId && group.members.includes(meId));
+  const onWaitlist = Boolean(meId && group.waitlist?.includes(meId));
+  const openTarget = isMember ? `/night/${group.id}` : `/events/${event.id}/join?groupId=${group.id}`;
 
   const spotsLeft = group.targetSize - group.members.length;
   const isDiscountEligible =
@@ -168,7 +177,7 @@ export function EventDetailGroupCard({
         tok.card,
         tok.hoverBorder,
       )}
-      {...redundantClick<HTMLDivElement>(() => navigate(`/events/${event.id}/join?groupId=${group.id}`))}
+      {...redundantClick<HTMLDivElement>(() => navigate(openTarget))}
     >
       <div
         className={cn(
@@ -199,10 +208,10 @@ export function EventDetailGroupCard({
         <div>
           <div className={cn('flex items-center gap-1.5 card-meta font-semibold mb-1', tok.label)}>
             <Users className="h-3.5 w-3.5" aria-hidden />
-            {t('Ομαδα', 'Group')} {group.id.replace('g', '#')}
+            {t('Ομάδα', 'Group')} {group.id.replace('g', '#')}
           </div>
           <h4 className={cn('card-heading-lg font-bold mb-0.5 line-clamp-1', tok.title)}>{event.title}</h4>
-          <p className={cn('card-meta capitalize mb-1', tok.meta)}>{event.category}</p>
+          <p className={cn('card-meta mb-1', tok.meta)}>{categoryLabel(event.category)}</p>
           <div className="flex items-baseline gap-1 mt-1">
             <span className={cn('card-heading font-bold', tok.title)}>{group.members.length}</span>
             <span className={cn('card-copy font-medium', tok.meta)}>
@@ -216,7 +225,7 @@ export function EventDetailGroupCard({
             variant={spotsLeft <= 2 ? 'warning' : 'outline'}
             className={spotsLeft <= 2 ? 'font-bold animate-pulse' : ''}
           >
-            {spotsLeft === 1 ? t('1 Θέση!', '1 Spot!') : spotsLeft + t(' Θέσεις', ' Spots')}
+            {spotsLeft === 1 ? t('1 θέση!', '1 spot!') : spotsLeft + t(' θέσεις', ' spots')}
           </Badge>
 
           {groupHost && (
@@ -236,12 +245,9 @@ export function EventDetailGroupCard({
                 >
                   {groupHost.photoUrl &&
                   shouldRevealMemberPhoto(event.date, event.time, group, groupHost.id, false) ? (
-                    <img
-                      referrerPolicy="no-referrer"
-                      src={groupHost.photoUrl}
-                      alt={groupHost.name}
-                      className="h-full w-full object-cover"
-                    />
+                    <span className="flex h-full w-full items-center justify-center text-xs font-bold">
+                      <PhotoOrInitials src={groupHost.photoUrl} name={groupHost.name} imgClassName="h-full w-full object-cover" />
+                    </span>
                   ) : (
                     <div
                       className={cn(
@@ -265,18 +271,20 @@ export function EventDetailGroupCard({
                 ) : null}
               </div>
               <span className={cn('text-xs font-bold mt-1', tok.hostLabel)}>
-                {t('Οικοδεσποτης', 'Host')}
+                {t('Οικοδεσπότης', 'Host')}
               </span>
             </div>
           )}
         </div>
       </div>
 
+      <GroupInsights group={group} className="mb-3" textClass={tok.meta} strongClass={tok.title} compact />
+
       {isDiscountEligible && !discountUnlockedTemp && (
-        <div className="bg-amber-50/80 border border-amber-200/50 p-2.5 rounded-lg mb-4">
+        <div className="bg-amber-50 border border-amber-200/50 p-2.5 rounded-lg mb-4">
           <div className="flex justify-between items-center mb-1.5">
             <p className="text-xs text-amber-800 font-bold tracking-wide">
-              {t('Πρόοδος Έκπτωσης', 'Discount Progress')}
+              {t('Πρόοδος έκπτωσης', 'Discount Progress')}
             </p>
             <span className="text-xs font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-lg">
               -{event.groupDiscount!.percentage}%
@@ -311,10 +319,16 @@ export function EventDetailGroupCard({
         className={cn('w-full font-semibold transition-all duration-200', tok.cta)}
         onClick={(e) => {
           e.stopPropagation();
-          navigate(`/events/${event.id}/join?groupId=${group.id}`);
+          navigate(openTarget);
         }}
       >
-        {t('Προβολή & Συμμετοχή στην Ομάδα', 'View & Join Group')}
+        {isMember
+          ? t('Η βραδιά μας', 'Our night')
+          : onWaitlist
+            ? t('Στη λίστα αναμονής · Προβολή', 'On the waitlist · View')
+            : spotsLeft <= 0
+              ? t('Πλήρης · Λίστα αναμονής', 'Full · Waitlist')
+              : t('Προβολή & συμμετοχή στην ομάδα', 'View & Join Group')}
       </Button>
     </div>
   );

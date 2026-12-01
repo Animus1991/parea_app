@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Inbox, Users, PanelRightClose } from 'lucide-react';
+import { PanelRightClose } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
 import { useThemeStyles } from '../../hooks/useThemeStyles';
 import { usePlansFormingFeed } from '../../hooks/usePlansFormingFeed';
@@ -15,35 +15,11 @@ import {
 } from './plansForming/PlansFormingShared';
 import { cn } from '../../lib/utils';
 import { toast } from 'sonner';
+import { countNoun } from '../../lib/plural';
+import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
+import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 
-export function PlansFormingSidebarReopenTab() {
-  const { t } = useLanguage();
-  const setOpen = useStore((s) => s.setPlansFormingSidebarOpen);
-  const sidebarOpen = useStore((s) => s.plansFormingSidebarOpen);
-  const tok = useThemeStyles();
-
-  if (sidebarOpen) return null;
-
-  return (
-    <button
-      type="button"
-      onClick={() => setOpen(true)}
-      className={cn(
-        'hidden xl:flex fixed right-0 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-1',
-        'rounded-l-xl border border-r-0 py-3 px-1.5 shadow-soft-md min-w-[36px]',
-        'transition-colors hover:bg-cyan-50',
-        tok.isDark ? 'bg-[#0c1016]/95 border-white/10 text-cyan-300' : 'bg-white border-gray-200 text-cyan-700',
-      )}
-      aria-label={t('Άνοιγμα sidebar σχεδίων', 'Open plans sidebar')}
-      title={t('Βρες Nakamas', 'Find Nakamas')}
-    >
-      <Users className="w-4 h-4 shrink-0" />
-      <span className="text-xs font-bold [writing-mode:vertical-rl] rotate-180 tracking-wide">
-        {t('Σχέδια', 'Plans')}
-      </span>
-    </button>
-  );
-}
+export { PlansFormingSidebarReopenTab } from './PlansFormingSidebarReopenTab';
 
 export function PlansFormingSidebar({ className }: { className?: string }) {
   const { t } = useLanguage();
@@ -54,11 +30,14 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
   const undismiss = useStore((s) => s.undismissCompanyRequest);
   const sidebarOpen = useStore((s) => s.plansFormingSidebarOpen);
   const setSidebarOpen = useStore((s) => s.setPlansFormingSidebarOpen);
+  const cardImage = useDiscoverCardImageDepth();
   const isDark = tok.isDark;
 
   if (!sidebarOpen) return null;
 
   const shell = isDark ? 'border-white/10 bg-[#0c1016]/95' : 'border-gray-200 bg-gray-50/95';
+  const recruitingGroups = feed.recruitingGroupItems.filter((entry) => entry.event.kind !== 'mini_outing');
+  const recruitingSpots = recruitingGroups.reduce((sum, entry) => sum + entry.meta.spots, 0);
 
   return (
     <aside
@@ -71,34 +50,31 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
     >
       <header
         className={cn(
-          'p-4 border-b sticky top-0 z-10 backdrop-blur-md space-y-2.5',
-          isDark ? 'border-white/10 bg-[#0c1016]/95' : 'border-gray-200 bg-gray-50/95',
+          'px-4 pt-4 pb-3 sticky top-0 z-20 backdrop-blur-md space-y-3',
+          isDark ? 'bg-[#0c1016]/95' : 'bg-gray-50/95',
         )}
       >
-        {/* One title row: name, «All» link and close — no competing filled button. */}
-        <div className="flex items-center gap-2">
-          <Users className={cn('w-4 h-4 shrink-0', isDark ? 'text-cyan-300' : 'text-cyan-700')} aria-hidden />
-          <h2 className={cn('min-w-0 flex-1 text-xs font-bold', isDark ? 'text-white' : 'text-gray-900')}>
+        <div className="flex items-center gap-3">
+          <h2 className={cn('min-w-0 flex-1 text-xs font-bold tracking-tight', isDark ? 'text-white' : 'text-gray-900')}>
             {t('Βρες Nakamas', 'Find Nakamas')}
           </h2>
           <button
             type="button"
             onClick={() => navigate('/buddy-seek')}
-            aria-label={t('Όλα τα σχέδια', 'All plans')}
+            aria-label={t('Άνοιγμα Βρες Nakamas', 'Open Find Nakamas')}
             className={cn(
-              'shrink-0 inline-flex items-center gap-0.5 rounded-lg px-1.5 min-h-9 text-xs font-semibold',
-              isDark ? 'text-cyan-300 hover:bg-white/10' : 'text-cyan-700 hover:bg-gray-200/60',
+              'shrink-0 inline-flex items-center min-h-9 text-xs font-semibold',
+              isDark ? 'text-cyan-300 hover:text-white' : 'text-cyan-700 hover:text-cyan-900',
             )}
           >
             {t('Όλα', 'All')}
-            <ChevronRight className="w-3.5 h-3.5" aria-hidden />
           </button>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
             className={cn(
-              'shrink-0 p-2 rounded-lg min-h-9 min-w-9 flex items-center justify-center',
-              isDark ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-gray-200 text-gray-500',
+              'shrink-0 min-h-9 min-w-9 rounded-full flex items-center justify-center',
+              isDark ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-gray-200/70 text-gray-500',
             )}
             aria-label={t('Κλείσιμο sidebar', 'Close sidebar')}
             title={t('Κλείσιμο', 'Close')}
@@ -107,32 +83,35 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
           </button>
         </div>
 
-        <PlansFormingValueHero isDark={isDark} insights={feed.insights} />
-        <PlansFormingStatsBar insights={feed.insights} compact plain isDark={isDark} />
+        <PlansFormingValueHero compact isDark={isDark} insights={feed.insights} />
+        {feed.insights.compatiblePlans === 0 && (
+          <PlansFormingStatsBar insights={feed.insights} compact plain isDark={isDark} />
+        )}
+
+        <DiscoverCardImagePicker
+          depth={cardImage.depth}
+          options={cardImage.options}
+          onChange={cardImage.setDepth}
+        />
 
         {feed.insights.pendingJoinsToReview > 0 && (
           <button
             type="button"
             onClick={() => navigate('/buddy-seek')}
             className={cn(
-              'w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border text-left',
-              isDark ? 'bg-amber-950/40 border-amber-700/40 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-900',
+              'text-left text-xs font-semibold leading-relaxed',
+              isDark ? 'text-gray-400 hover:text-white' : 'text-ink-muted hover:text-ink',
             )}
           >
-            <span className="flex items-center gap-2 text-xs font-bold">
-              <Inbox className="w-4 h-4" />
-              {t(
-                `${feed.insights.pendingJoinsToReview} αιτήματα προς έλεγχο`,
-                `${feed.insights.pendingJoinsToReview} requests to review`,
-              )}
-            </span>
-            <ChevronRight className="w-4 h-4 shrink-0" />
+            {t(
+              `${countNoun(feed.insights.pendingJoinsToReview, 'αίτημα', 'αιτήματα')} προς έλεγχο →`,
+              `${countNoun(feed.insights.pendingJoinsToReview, 'request', 'requests')} to review →`,
+            )}
           </button>
         )}
-
       </header>
 
-      <div className="p-3 space-y-5 flex-1">
+      <div className="px-4 pb-6 space-y-6 flex-1">
         {feed.myActivePlan && (
           <PlansFormingYourPlanBanner
             plan={feed.myActivePlan}
@@ -154,12 +133,12 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
         ) : (
           <>
             {feed.scarcityPromos.length > 0 && (
-              <section>
+              <section className="space-y-3">
                 <PlansFormingSectionTitle
                   isDark={isDark}
                   title={t('Σχεδόν πλήρεις', 'Nearly full')}
                 />
-                <div className="space-y-3">
+                <div className="space-y-5">
                   {feed.scarcityPromos.map((promo) => (
                     <PlansFormingScarcityPromoCard key={promo.id} promo={promo} isDark={isDark} />
                   ))}
@@ -168,14 +147,15 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
             )}
 
             {feed.items.length > 0 && (
-              <section>
+              <section className="space-y-3">
                 <PlansFormingSectionTitle isDark={isDark} title={t('Για εσάς', 'For you')} />
-                <div className="space-y-3">
+                <div className="space-y-5">
                   {feed.items.map((item) => (
                     <PlansFormingCard
                       key={item.intent.id}
                       item={item}
                       variant="sidebar"
+                      imageDepth={cardImage.depth}
                       isDarkSurface={isDark}
                       onDismiss={() => {
                         const id = item.intent.id;
@@ -190,23 +170,24 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
               </section>
             )}
 
-            {feed.recruitingGroupItems.length > 0 && (
-              <section>
+            {recruitingGroups.length > 0 && (
+              <section className="space-y-3">
                 <PlansFormingSectionTitle
                   isDark={isDark}
                   title={t('Ομάδες με θέσεις', 'Groups with spots')}
                   subtitle={
-                    feed.insights.openSpots > 0
-                      ? t(`${feed.insights.openSpots} ανοιχτές θέσεις`, `${feed.insights.openSpots} open spots`)
+                    recruitingSpots > 0
+                      ? t(countNoun(recruitingSpots, 'ανοιχτή θέση', 'ανοιχτές θέσεις'), countNoun(recruitingSpots, 'open spot', 'open spots'))
                       : undefined
                   }
                 />
-                <div className="space-y-3">
-                  {feed.recruitingGroupItems.slice(0, 3).map((entry) => (
+                <div className="space-y-5">
+                  {recruitingGroups.slice(0, 3).map((entry) => (
                     <PlansFormingGroupCard
                       key={entry.group.id}
                       entry={entry}
                       variant="sidebar"
+                      imageDepth={cardImage.depth}
                       isDarkSurface={isDark}
                       onSuggestMerge={() => navigate(`/events/${entry.event.id}`)}
                     />
@@ -216,28 +197,24 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
             )}
 
             {feed.plansForSavedEvents.length > 0 && (
-              <section
-                className={cn(
-                  'rounded-xl border p-3',
-                  isDark ? 'border-white/10 bg-white/[0.02]' : 'border-gray-200 bg-white',
-                )}
-              >
-                <p className={cn('text-xs font-semibold mb-2', isDark ? 'text-gray-300' : 'text-gray-700')}>
-                  {t('Αποθηκευμένες εκδηλώσεις', 'Saved events')}
-                </p>
-                <ul className="space-y-1.5">
+              <section className="space-y-2">
+                <PlansFormingSectionTitle
+                  isDark={isDark}
+                  title={t('Αποθηκευμένες εκδηλώσεις', 'Saved events')}
+                />
+                <ul className="space-y-2">
                   {feed.plansForSavedEvents.map(({ event, planCount }) => (
                     <li key={event.id}>
                       <button
                         type="button"
                         onClick={() => navigate(`/events/${event.id}`)}
                         className={cn(
-                          'w-full text-left text-xs font-medium flex justify-between gap-2 hover:text-cyan-600',
-                          isDark ? 'text-gray-300' : 'text-gray-800',
+                          'w-full text-left text-xs font-medium flex justify-between gap-4 leading-relaxed',
+                          isDark ? 'text-gray-300 hover:text-white' : 'text-ink hover:text-cyan-700',
                         )}
                       >
-                        <span className="truncate">{event.title}</span>
-                        <span className="shrink-0 text-cyan-600 font-bold">
+                        <span className="min-w-0">{event.title}</span>
+                        <span className="shrink-0 tabular-nums text-ink-muted">
                           {planCount}
                         </span>
                       </button>
@@ -250,11 +227,6 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
         )}
       </div>
 
-      <footer className={cn('p-3 border-t', isDark ? 'border-white/10' : 'border-gray-200')}>
-        <p className={cn('text-xs leading-relaxed text-center', isDark ? 'text-gray-500' : 'text-gray-500')}>
-          {t('Privacy-first · όχι διαφήμιση', 'Privacy-first · not an ad')}
-        </p>
-      </footer>
     </aside>
   );
 }

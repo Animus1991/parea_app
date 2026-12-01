@@ -26,6 +26,9 @@ import { getHomeCategoryTranslations } from "../../lib/homeCategoryLabels";
 import { generateEventBlurb } from "../../services/gemini";
 import { Bot } from "lucide-react";
 import { useFormDraft, type FormDraftFields } from "../../lib/formDraft";
+import { APP_TYPO } from "../../lib/typographyTokens";
+import { AppSelect } from "../common/AppSelect";
+import { formatEur } from '../../lib/money';
 
 export default function CreateEventFlowPageContent() {
   const [step, setStep] = useState(1);
@@ -159,11 +162,18 @@ export default function CreateEventFlowPageContent() {
         minTrustTierAccess: visibility === "private" ? "2_confirmed" : editEvent.minTrustTierAccess,
         imageUrl: imagePreview || editEvent.imageUrl,
       });
-      toast.success(t("Η εκδήλωση ενημερώθηκε", "Event updated"));
+      toast.success(t("Η εκδήλωση ενημερώθηκε", "Event updated"), {
+        action: {
+          label: t("Προβολή", "View"),
+          onClick: () => navigate(`/events/${editEvent.id}`),
+        },
+      });
       navigate("/manage");
       return;
     }
+    const newEventId = `e${Date.now()}`;
     const newEvent = {
+      id: newEventId,
       title: title || "New Experience",
       category: category || "Social",
       description: description || "A new gathering created from the app.",
@@ -186,12 +196,19 @@ export default function CreateEventFlowPageContent() {
     };
 
     createEvent(newEvent);
+    const hosted = useStore.getState().groups.find(
+      (g) => g.eventId === newEventId && g.hostId === currentUser.id,
+    );
     toast.success(
       t("Η εμπειρία δημοσιεύτηκε!", "Experience published!"),
       {
         description: isPaid
-          ? t(`Τιμή εισόδου €${newEvent.price}`, `Entry price €${newEvent.price}`)
+          ? t(`Τιμή εισόδου ${formatEur(newEvent.price, 'el')}`, `Entry price ${formatEur(newEvent.price, 'en')}`)
           : t("Δωρεάν εκδήλωση", "Free event"),
+        action: {
+          label: hosted ? t("Η βραδιά μας", "Our night") : t("Προβολή", "View"),
+          onClick: () => navigate(hosted ? `/night/${hosted.id}` : `/events/${newEventId}`),
+        },
       },
     );
     navigate("/manage");
@@ -223,15 +240,9 @@ export default function CreateEventFlowPageContent() {
             )}
           </p>
         )}
-        <h1 className={cn("text-sm md:text-base font-bold", p.head)}>
-          {editEvent ? t("Επεξεργασία Εμπειρίας", "Edit Experience") : t("Δημιουργία Εμπειρίας", "Create Experience")}
+        <h1 className={cn(APP_TYPO.pageTitle, p.head)}>
+          {editEvent ? t("Επεξεργασία εκδήλωσης", "Edit Event") : t("Δημιουργία εκδήλωσης", "Create Event")}
         </h1>
-        <p className={cn("text-sm font-medium mt-1", p.muted)}>
-          {t(
-            "Σχεδιάστε την τέλεια συνάντησή σας.",
-            "Design your perfect real-world gathering.",
-          )}
-        </p>
 
         <div className="flex items-center gap-2 mt-4">
           {Array.from({ length: totalSteps }).map((_, i) => (
@@ -262,7 +273,7 @@ export default function CreateEventFlowPageContent() {
               <div className="space-y-4">
                 <div>
                   <label className={labelClass}>
-                    {t("Εικόνα Εκδήλωσης", "Event Image")}
+                    {t("Εικόνα εκδήλωσης", "Event Image")}
                   </label>
                   <div 
                     className={cn(
@@ -278,7 +289,7 @@ export default function CreateEventFlowPageContent() {
                     ) : (
                        <>
                          <Camera className={cn("w-8 h-8 mb-2", p.muted)} />
-                         <span className={cn("text-sm font-bold block", p.head)}>{t('Ανέβασμα Εικόνας', 'Upload Image')}</span>
+                         <span className={cn("text-sm font-bold block", p.head)}>{t('Ανέβασμα εικόνας', 'Upload Image')}</span>
                          <span className={cn("text-xs mt-1 capitalize tracking-tight", p.muted)}>{t('JPG, PNG έως 5MB', 'JPG, PNG up to 5MB')}</span>
                        </>
                     )}
@@ -286,14 +297,14 @@ export default function CreateEventFlowPageContent() {
                   <input type="file" ref={fileInputRef} className="hidden" accept="image/jpeg, image/png" onChange={handleImageUpload} />
                   {imagePreview && (
                      <button onClick={() => setImagePreview(null)} className="text-xs text-red-500 font-bold capitalize tracking-tight mt-2 hover:underline">
-                        {t('Αφαίρεση Εικόνας', 'Remove Image')}
+                        {t('Αφαίρεση εικόνας', 'Remove Image')}
                      </button>
                   )}
                 </div>
 
                 <div>
                   <label className={labelClass}>
-                    {t("Τίτλος Εκδήλωσης", "Event Title")}
+                    {t("Τίτλος εκδήλωσης", "Event Title")}
                   </label>
                   <input
                     type="text"
@@ -311,25 +322,23 @@ export default function CreateEventFlowPageContent() {
                   <label htmlFor="create-category" className={labelClass}>
                     {t("Κατηγορία", "Category")}
                   </label>
-                  <select
+                  <AppSelect
                     id="create-category"
+                    ariaLabel={t("Κατηγορία", "Category")}
                     value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                    onValueChange={setCategory}
+                    placeholder={t("Επίλεξε κατηγορία...", "Select a category...")}
                     className={cn(inputClass, "bg-transparent")}
-                  >
-                    <option value="">
-                      {t("Επιλέξτε κατηγορία...", "Select a category...")}
-                    </option>
-                    {/* Canonical feed categories → created events show up under the same Home / Categories filters. */}
-                    {Object.entries(categoryLabels)
-                      .filter(([key]) => key !== 'All')
-                      .map(([key, label]) => (
-                        <option key={key} value={key}>
-                          {label}
-                        </option>
-                      ))}
-                    {category && !(category in categoryLabels) && <option value={category}>{category}</option>}
-                  </select>
+                    options={[
+                      { value: "", label: t("Επίλεξε κατηγορία...", "Select a category...") },
+                      ...Object.entries(categoryLabels)
+                        .filter(([key]) => key !== "All")
+                        .map(([key, label]) => ({ value: key, label })),
+                      ...(category && !(category in categoryLabels)
+                        ? [{ value: category, label: category }]
+                        : []),
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -366,7 +375,7 @@ export default function CreateEventFlowPageContent() {
                 className="w-full"
                 disabled={!title || !category}
               >
-                {t("Επόμενο: Πότε & Πού", "Next: When & Where")}
+                {t("Επόμενο: Πότε & πού", "Next: When & Where")}
               </Button>
             </motion.div>
           )}
@@ -381,7 +390,7 @@ export default function CreateEventFlowPageContent() {
               className="space-y-4"
             >
               <h2 className={cn("text-sm md:text-base font-bold", p.head)}>
-                {t("Πότε & Πού", "When & Where")}
+                {t("Πότε & πού", "When & Where")}
               </h2>
 
               <div className="space-y-4">
@@ -415,18 +424,20 @@ export default function CreateEventFlowPageContent() {
                   <label htmlFor="create-duration" className={cn(labelClass, "flex items-center gap-1.5")}>
                     <Clock className="w-3.5 h-3.5" /> {t("Διάρκεια", "Duration")}
                   </label>
-                  <select
+                  <AppSelect
                     id="create-duration"
+                    ariaLabel={t("Διάρκεια", "Duration")}
                     value={duration}
-                    onChange={(e) => setDuration(e.target.value)}
+                    onValueChange={setDuration}
                     className={cn(inputClass, "bg-transparent")}
-                  >
-                    <option value="1h">1 {t("ώρα", "hour")}</option>
-                    <option value="2h">2 {t("ώρες", "hours")}</option>
-                    <option value="3h">3 {t("ώρες", "hours")}</option>
-                    <option value="4+h">4+ {t("ώρες", "hours")}</option>
-                    <option value="custom">{t("Προσαρμοσμένη", "Custom")}</option>
-                  </select>
+                    options={[
+                      { value: "1h", label: `1 ${t("ώρα", "hour")}` },
+                      { value: "2h", label: `2 ${t("ώρες", "hours")}` },
+                      { value: "3h", label: `3 ${t("ώρες", "hours")}` },
+                      { value: "4+h", label: `4+ ${t("ώρες", "hours")}` },
+                      { value: "custom", label: t("Προσαρμοσμένη", "Custom") },
+                    ]}
+                  />
                   {duration === "custom" && (
                      <input 
                        type="text" 
@@ -458,7 +469,7 @@ export default function CreateEventFlowPageContent() {
                   <div className="w-full">
                     <p className={cn("text-2xs mb-2", p.muted)}>
                       {t(
-                        "Επιλέξτε το ακριβές σημείο στον χάρτη:",
+                        "Επίλεξε το ακριβές σημείο στον χάρτη:",
                         "Select exact location on map:",
                       )}
                     </p>
@@ -484,7 +495,7 @@ export default function CreateEventFlowPageContent() {
                   className="flex-[2]"
                   disabled={!date || !time || !location}
                 >
-                  {t("Επόμενο: Δυναμική Ομάδας", "Next: Group Dynamics")}
+                  {t("Επόμενο: Δυναμική ομάδας", "Next: Group Dynamics")}
                 </Button>
               </div>
             </motion.div>
@@ -500,7 +511,7 @@ export default function CreateEventFlowPageContent() {
               className="space-y-4"
             >
               <h2 className={cn("text-sm md:text-base font-bold", p.head)}>
-                {t("Δυναμική Ομάδας", "Group Dynamics")}
+                {t("Δυναμική ομάδας", "Group Dynamics")}
               </h2>
 
               <div className="space-y-4">
@@ -583,7 +594,7 @@ export default function CreateEventFlowPageContent() {
                       type="button"
                       onClick={() => setIsPaid(false)}
                       className={cn(
-                        "min-h-10 px-4 rounded-2xl text-xs font-bold border transition-colors",
+                        "min-h-8 px-4 rounded-2xl text-xs font-bold border transition-colors",
                         !isPaid ? visSelected : visIdle,
                       )}
                     >
@@ -593,7 +604,7 @@ export default function CreateEventFlowPageContent() {
                       type="button"
                       onClick={() => setIsPaid(true)}
                       className={cn(
-                        "min-h-10 px-4 rounded-2xl text-xs font-bold border transition-colors",
+                        "min-h-8 px-4 rounded-2xl text-xs font-bold border transition-colors",
                         isPaid ? visSelected : visIdle,
                       )}
                     >
@@ -650,11 +661,11 @@ export default function CreateEventFlowPageContent() {
                   <CheckCircle className={cn("w-6 h-6", pc.accent)} />
                 </div>
                 <h2 className={cn("text-sm md:text-base font-bold", p.head)}>
-                  {editEvent ? t("Έτοιμο για αποθήκευση!", "Ready to save!") : t("Έτοιμο για Δημοσίευση!", "Ready to Publish!")}
+                  {editEvent ? t("Έτοιμο για αποθήκευση!", "Ready to save!") : t("Έτοιμο για δημοσίευση!", "Ready to Publish!")}
                 </h2>
                 <p className={cn("text-sm font-medium mt-1", p.muted)}>
                   {t(
-                    "Αναθεωρήστε τις λεπτομέρειες πριν τη δημοσίευση.",
+                    "Έλεγξε τις λεπτομέρειες πριν τη δημοσίευση.",
                     "Review your event details before sharing.",
                   )}
                 </p>
@@ -666,12 +677,12 @@ export default function CreateEventFlowPageContent() {
                     {t("Τίτλος", "Title")}
                   </span>
                   <span className={cn("font-bold truncate max-w-[200px] text-right", p.head)}>
-                    {title || t("Χωρίς Τίτλο", "Untitled")}
+                    {title || t("Χωρίς τίτλο", "Untitled")}
                   </span>
                 </div>
                 <div className={cn("flex justify-between pb-3 border-b", p.borderB)}>
                   <span className={cn("font-medium", p.muted)}>
-                    {t("Ημερομηνία & Ώρα", "Date & Time")}
+                    {t("Ημερομηνία & ώρα", "Date & Time")}
                   </span>
                   <span className={cn("font-bold", p.head)}>
                     {date} • {time}
@@ -701,7 +712,7 @@ export default function CreateEventFlowPageContent() {
                   </span>
                   <span className={cn("font-bold", p.head)}>
                     {isPaid
-                      ? `€${Math.max(0, Number(price) || 0)}`
+                      ? formatEur(Math.max(0, Number(price) || 0), language)
                       : t("Δωρεάν", "Free")}
                   </span>
                 </div>
@@ -711,7 +722,7 @@ export default function CreateEventFlowPageContent() {
                 <Target className="w-5 h-5 shrink-0 mt-0.5" />
                 <p className="text-xs">
                   {t(
-                    "Μόλις δημοσιευθεί, οι συμμετέχοντες μπορούν να ζητήσουν συμμετοχή. Μπορείτε να εγκρίνετε τα αιτήματα χειροκίνητα ή αυτόματα.",
+                    "Μόλις δημοσιευθεί, οι συμμετέχοντες μπορούν να ζητήσουν συμμετοχή. Μπορείς να εγκρίνεις τα αιτήματα χειροκίνητα ή αυτόματα.",
                     "Once published, attendees can start joining. You can manually approve requests or set it to auto-approve.",
                   )}
                 </p>
@@ -729,7 +740,7 @@ export default function CreateEventFlowPageContent() {
                   onClick={handleSubmit}
                   className="flex-[2]"
                 >
-                  {editEvent ? t("Αποθήκευση αλλαγών", "Save changes") : t("Δημοσίευση Εμπειρίας", "Publish Experience")}
+                  {editEvent ? t("Αποθήκευση αλλαγών", "Save changes") : t("Δημοσίευση εκδήλωσης", "Publish Event")}
                 </Button>
               </div>
             </motion.div>

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AlertTriangle, type LucideIcon } from 'lucide-react';
+import { ShieldAlert, type LucideIcon } from 'lucide-react';
 import { EmptyState } from './EmptyState';
 import { useLanguage } from '../../lib/i18n';
 
@@ -23,7 +23,7 @@ export function ResourceStateGate({
   onRetry,
   loading,
   children,
-  errorIcon = AlertTriangle,
+  errorIcon = ShieldAlert,
   errorTitle,
   errorDescription,
 }: ResourceStateGateProps) {
@@ -34,13 +34,14 @@ export function ResourceStateGate({
   if (isError) {
     return (
       <EmptyState
+        character="helper"
         icon={errorIcon}
         title={errorTitle ?? t('Αδυναμία φόρτωσης', 'Could not load')}
         description={
           errorDescription ??
           t(
-            'Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά.',
-            'Check your connection and try again.',
+            'Έλεγξε τη σύνδεσή σου.',
+            'Check your connection.',
           )
         }
         actionLabel={onRetry ? t('Δοκιμή ξανά', 'Try again') : undefined}

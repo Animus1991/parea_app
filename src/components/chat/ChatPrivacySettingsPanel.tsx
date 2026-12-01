@@ -39,20 +39,14 @@ export function ChatPrivacySettingsPanel() {
 
   return (
     <section className={cn('rounded-2xl border p-4 mt-4', a.cardSurface, a.borderB)}>
-      <h2 className={cn('text-sm md:text-base font-bold mb-1', a.head)}>{t('Nakamas Chat — ρυθμίσεις', 'Nakamas Chat — settings')}</h2>
-      <p className={cn('text-xs mb-3', a.sub)}>
-        {t(
-          'Μηνύματα βάσει σχέσης · προσωρινά event chats από προεπιλογή',
-          'Relationship-based messaging · temporary event chats by default',
-        )}
-      </p>
+      <h2 className={cn('text-sm font-bold mb-3', a.head)}>{t('Nakamas Chat — ρυθμίσεις', 'Nakamas Chat — settings')}</h2>
       <Toggle
         label={t('Μηνύματα από αποδεκτές ομάδες', 'Messages from accepted groups')}
         checked={privacy.allowGroupChats}
         onChange={(v) => setPrivacy({ allowGroupChats: v })}
       />
       <Toggle
-        label={t('Chats από συγχώνευση ομάδων', 'Chats from group merges')}
+        label={t('Συνομιλίες από συγχώνευση ομάδων', 'Chats from group merges')}
         hint={t(
           'Επιτρέπει μηνύματα όταν δύο ομάδες συγχωνεύονται για μια εκδήλωση',
           'Allows messaging when two groups merge for an event',
@@ -61,7 +55,7 @@ export function ChatPrivacySettingsPanel() {
         onChange={(v) => setPrivacy({ allowGroupMergeChats: v })}
       />
       <Toggle
-        label={t('Μηνύματα από αμοιβαίες συνδέσεις', 'Messages from mutual connections')}
+        label={t('Μηνύματα από κοινούς Nakamas', 'Messages from mutual Nakamas')}
         checked={privacy.allowMutualConnectionChats}
         onChange={(v) => setPrivacy({ allowMutualConnectionChats: v })}
       />
@@ -71,7 +65,7 @@ export function ChatPrivacySettingsPanel() {
         onChange={(v) => setPrivacy({ allowOrganizerMessages: v })}
       />
       <Toggle
-        label={t('Απαιτείται έγκριση για 1:1 chat', 'Require approval before 1:1 chat')}
+        label={t('Απαιτείται έγκριση για συνομιλία 1:1', 'Require approval before 1:1 chat')}
         checked={privacy.requireApprovalForDirectChat}
         onChange={(v) => setPrivacy({ requireApprovalForDirectChat: v })}
       />
@@ -81,7 +75,7 @@ export function ChatPrivacySettingsPanel() {
         onChange={(v) => setPrivacy({ showMessagePreviews: !v })}
       />
       <Toggle
-        label={t('Αυτόματη λήξη event chats', 'Auto-expire event chats')}
+        label={t('Αυτόματη λήξη συνομιλιών εκδηλώσεων', 'Auto-expire event chats')}
         checked={privacy.autoExpireEventChats}
         onChange={(v) => setPrivacy({ autoExpireEventChats: v })}
       />

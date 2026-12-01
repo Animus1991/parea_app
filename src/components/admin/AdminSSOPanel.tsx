@@ -7,6 +7,7 @@ import { usePageContrast } from '../../hooks/usePageContrast';
 import { cn } from '../../lib/utils';
 import { useStore } from '../../store';
 import { toast } from 'sonner';
+import { AppSelect } from '../common/AppSelect';
 
 export function AdminSSOPanel() {
   const { t } = useLanguage();
@@ -20,7 +21,7 @@ export function AdminSSOPanel() {
     <Card className={cn('p-5 space-y-4', a.cardSurface)}>
       <div className="flex items-center gap-2">
         <KeyRound className={cn('w-5 h-5', a.iconAccent)} />
-        <h2 className={cn('text-sm font-bold', a.head)}>{t('SSO & Enterprise Auth', 'SSO & Enterprise Auth')}</h2>
+        <h2 className={cn('text-sm font-bold', a.head)}>{t('SSO & εταιρική σύνδεση', 'SSO & Enterprise Auth')}</h2>
       </div>
       <p className={cn('text-sm', a.sub)}>
         {t(
@@ -29,21 +30,23 @@ export function AdminSSOPanel() {
         )}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block">
-          <span className={cn('text-xs font-bold uppercase tracking-wider', a.muted)}>Provider</span>
-          <select
+        <div className="block">
+          <span className={cn('text-xs font-bold tracking-wider', a.muted)} aria-hidden>{t('Πάροχος', 'Provider')}</span>
+          <AppSelect
+            ariaLabel={t('Πάροχος', 'Provider')}
             value={provider}
-            onChange={(e) => setProvider(e.target.value as typeof provider)}
+            onValueChange={(v) => setProvider(v as typeof provider)}
             className={cn('mt-1 w-full rounded-xl border px-3 py-2 text-sm', a.borderB, a.cardSurface)}
-          >
-            <option value="google">Google Workspace</option>
-            <option value="microsoft">Microsoft Entra</option>
-            <option value="okta">Okta</option>
-          </select>
-        </label>
+            options={[
+              { value: 'google', label: 'Google Workspace' },
+              { value: 'microsoft', label: 'Microsoft Entra' },
+              { value: 'okta', label: 'Okta' },
+            ]}
+          />
+        </div>
         <label className="block">
-          <span className={cn('text-xs font-bold uppercase tracking-wider', a.muted)}>
-            {t('Domain', 'Email domain')}
+          <span className={cn('text-xs font-bold tracking-wider', a.muted)}>
+            {t('Τομέας email', 'Email domain')}
           </span>
           <input
             value={domain}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { toast } from 'sonner';
-import { MapPin, Search, Navigation, Crosshair, Map as MapIcon, SlidersHorizontal, AlertTriangle, Maximize, Minimize, ChevronUp } from "lucide-react";
+import { MapPin, Search, Navigation, Crosshair, Map as MapIcon, SlidersHorizontal, ShieldAlert, Maximize, Minimize, ChevronUp } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { isToday, parseISO } from "date-fns";
 import { useStore } from "../../store";
@@ -16,18 +16,19 @@ import { useEventsResource } from "../../hooks/useEventsQuery";
 import { useLanguage } from "../../lib/i18n";
 import { usePageContrast } from '../../hooks/usePageContrast';
 import { cn } from '../../lib/utils';
+import { APP_TYPO } from '../../lib/typographyTokens';
 import { pressable, redundantClick } from '../../lib/a11y';
 import { Button } from "../common/Button";
 import { haversineKm, ATHENS_CENTER } from "../../lib/haversine";
+import { applyBundledLeafletPins } from '../../lib/leafletDefaultIcon';
+import { useCategoryLabel } from '../../hooks/useCategoryLabel';
+import { DEFAULT_EVENT_COVER } from '../../lib/eventCover';
+import { formatLocationArea } from '../../lib/eventDisplay';
+import { createLogger } from '../../lib/logger';
 
-// Fix for default marker icons in leaflet with react
-delete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
+const log = createLogger('nearby');
 
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png",
-  iconUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png",
-  shadowUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png",
-});
+applyBundledLeafletPins();
 
 /**
  * Markers whose point lies under the list panel are covered, yet stayed in the
@@ -113,7 +114,13 @@ const clusterIconCache = new Map<number, L.DivIcon>();
 function clusterIcon(count: number): L.DivIcon {
   let icon = clusterIconCache.get(count);
   if (!icon) {
-    icon = L.divIcon({ className: 'nakamas-cluster', html: `<span>${count}</span>`, iconSize: [36, 36], iconAnchor: [18, 18] });
+    const size = count >= 10 ? 44 : 40;
+    icon = L.divIcon({
+      className: 'nakamas-cluster',
+      html: `<span class="nakamas-cluster-count">${count}</span>`,
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2],
+    });
     clusterIconCache.set(count, icon);
   }
   return icon;
@@ -210,19 +217,23 @@ function MapController({ center, panelRef }: { center: { lat: number; lng: numbe
 }
 
 const GroupImage = ({ src, alt, className }: { src: string; alt: string; className?: string }) => {
-  const [error, setError] = useState(false);
-  return error ? (
+  // Remote photo → the app's own cover → a map icon, so a row never shows a blank tile.
+  const [failed, setFailed] = useState<string[]>([]);
+  // An empty src would make the browser re-request the page itself.
+  const current = [src.trim(), DEFAULT_EVENT_COVER].find((u) => u && !failed.includes(u));
+  return !current ? (
     <div className={cn("flex items-center justify-center bg-cyan-900/10 text-cyan-500", className)}>
       <MapIcon className="w-8 h-8 opacity-50" />
     </div>
   ) : (
-    <img referrerPolicy="no-referrer" src={src} alt={alt} onError={() => setError(true)} className={className} />
+    <img referrerPolicy="no-referrer" src={current} alt={alt} onError={() => setFailed((f) => [...f, current])} className={className} />
   );
 };
 
 export default function NearbyGroupsPageContent() {
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const categoryLabel = useCategoryLabel();
   const p = usePageContrast();
   const { events, isLoading, isError, refetch } = useEventsResource();
   const savedEvents = useStore((state) => state.savedEvents);
@@ -293,7 +304,7 @@ export default function NearbyGroupsPageContent() {
           setMapCenter(loc);
           setUserLocation(loc);
         },
-        (error) => console.warn("Geolocation permission denied:", error)
+        (error) => log.debug("Geolocation permission denied", error)
       );
     }
   }, []);
@@ -307,7 +318,7 @@ export default function NearbyGroupsPageContent() {
           setUserLocation(loc);
         },
         () => {
-          toast.error(t("Δεν ήταν δυνατή η εύρεση της τοποθεσίας σας.", "Couldn't get your location."));
+          toast.error(t("Δεν ήταν δυνατή η εύρεση της τοποθεσίας σου.", "Couldn't get your location."));
         }
       );
     } else {
@@ -391,7 +402,7 @@ export default function NearbyGroupsPageContent() {
       style={{ "--sidebar-width": isMapFullscreen ? "0px" : `${sidebarWidth}px` } as React.CSSProperties}
     >
       {/* Page title for screen readers (the visible title lives in the side panel as h2). */}
-      <h1 className="sr-only">{t("Τοπικές Ομάδες", "Local Groups")}</h1>
+      <h1 className="sr-only text-lg md:text-xl">{t("Τοπικές ομάδες", "Local Groups")}</h1>
       {/* Map Area */}
       <div className="absolute inset-0 z-0 bg-[#e5e3df] dark:bg-gray-900 map-container" id="map-container" ref={mapContainerRef}>
         <ErrorBoundary
@@ -399,7 +410,7 @@ export default function NearbyGroupsPageContent() {
           fallback={
             <div className="w-full h-full flex items-center justify-center bg-[#e5e3df] dark:bg-gray-900 p-5 text-center">
               <div className="bg-white dark:bg-gray-800 p-4 rounded-2xl shadow-soft max-w-sm border border-red-100 dark:border-red-900">
-                <AlertTriangle className="w-10 h-10 text-red-500 mx-auto mb-3" />
+                <ShieldAlert className="w-10 h-10 text-red-500 mx-auto mb-3" />
                 <h3 className="font-bold text-gray-900 dark:text-white mb-2">{t('Σφάλμα χάρτη', 'Map Error')}</h3>
                 <p className="text-xs text-gray-600 dark:text-gray-400 mb-4">
                   {t('Πρόβλημα κατά τη φόρτωση του χάρτη.', 'There was a problem loading the map.')}
@@ -461,8 +472,8 @@ export default function NearbyGroupsPageContent() {
                     }}
                   >
                     <Popup className="custom-popup">
-                      <div className="font-bold text-2xs uppercase tracking-widest text-cyan-600 dark:text-cyan-400 mb-1">
-                        {group.category}
+                      <div className="font-bold text-2xs tracking-widest text-cyan-600 dark:text-cyan-400 mb-1">
+                        {categoryLabel(group.category)}
                       </div>
                       <div
                         className="max-w-[200px] cursor-pointer group rounded-2xl"
@@ -479,7 +490,7 @@ export default function NearbyGroupsPageContent() {
                           {group.title}
                         </h3>
                         <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-3 truncate flex items-center">
-                          <MapPin className="w-3 h-3 mr-1" /> {group.locationArea}
+                          <MapPin className="w-3 h-3 mr-1" /> {formatLocationArea(group.locationArea, language)}
                         </p>
                         <button
                           type="button"
@@ -489,7 +500,7 @@ export default function NearbyGroupsPageContent() {
                           }}
                           className="w-full bg-cyan-600 text-white text-xs font-bold py-2 rounded-2xl hover:bg-cyan-700 transition-colors shadow-soft"
                         >
-                          {t('Δες Εκδήλωση', 'View Event')}
+                          {t('Δες εκδήλωση', 'View Event')}
                         </button>
                       </div>
                     </Popup>
@@ -499,7 +510,7 @@ export default function NearbyGroupsPageContent() {
 
                 {userLocation && (
                   <Marker position={[userLocation.lat, userLocation.lng]}>
-                    <Popup>{t("Η τοποθεσία σας", "Your Location")}</Popup>
+                    <Popup>{t("Η τοποθεσία σου", "Your Location")}</Popup>
                   </Marker>
                 )}
               </LeafletMapReady>
@@ -560,8 +571,8 @@ export default function NearbyGroupsPageContent() {
             type="button"
             onClick={() => setIsMapFullscreen(!isMapFullscreen)}
             className={cn("h-10 w-10 rounded-2xl shadow-soft-lg flex items-center justify-center transition-all duration-200 pointer-events-auto shrink-0", p.isDark ? "bg-gray-800/95 text-white hover:bg-gray-700" : "bg-gray-900 text-white hover:bg-black")}
-            title={isMapFullscreen ? t('Έξοδος', 'Exit') : t('Πλήρης Οθόνη', 'Fullscreen')}
-            aria-label={isMapFullscreen ? t('Έξοδος', 'Exit') : t('Πλήρης Οθόνη', 'Fullscreen')}
+            title={isMapFullscreen ? t('Έξοδος', 'Exit') : t('Πλήρης οθόνη', 'Fullscreen')}
+            aria-label={isMapFullscreen ? t('Έξοδος', 'Exit') : t('Πλήρης οθόνη', 'Fullscreen')}
           >
             {isMapFullscreen ? <Minimize className="h-5 w-5" aria-hidden /> : <Maximize className="h-5 w-5" aria-hidden />}
           </button>
@@ -629,11 +640,10 @@ export default function NearbyGroupsPageContent() {
         </div>
 
         <div className={cn("p-5 md:p-5 border-b shrink-0", p.borderB)}>
-          <h2 className={cn("text-sm md:text-base font-extrabold tracking-tight", p.head)}>{t("Τοπικές Ομάδες", "Local Groups")}</h2>
-          <p className={cn("text-sm font-medium mt-1.5 flex items-center gap-1.5", p.muted)}>
-            <Navigation className="h-4 w-4" /> {t("Εντός", "Within")} <span className={cn("font-bold", p.iconAccent)}>{radius}km</span>
+          <h2 className={cn(APP_TYPO.pageTitle, p.head)}>{t("Τοπικές ομάδες", "Local Groups")}</h2>
+          <p className={cn(APP_TYPO.pageSub, "mt-1.5 flex items-center gap-1.5", p.muted)}>
+            <Navigation className="h-3.5 w-3.5" aria-hidden /> {t("Εντός", "Within")} <span className={cn("font-bold", p.iconAccent)}>{radius} {t('χλμ', 'km')}</span>
           </p>
-
           <div className="mt-4 flex items-center gap-4">
             <input
               type="range"
@@ -642,7 +652,7 @@ export default function NearbyGroupsPageContent() {
               value={radius}
               onChange={(e) => setRadius(parseInt(e.target.value))}
               aria-label={t("Ακτίνα αναζήτησης (χλμ)", "Search radius (km)")}
-              aria-valuetext={`${radius} km`}
+              aria-valuetext={`${radius} ${t('χλμ', 'km')}`}
               className="flex-1 h-6 -my-1 accent-cyan-500"
             />
           </div>
@@ -682,7 +692,7 @@ export default function NearbyGroupsPageContent() {
                   : p.isDark ? "bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700" : "bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100",
               )}
             >
-              {t("Φίλοι", "Friends")}
+              {t("Nakamas", "Nakamas")}
             </button>
           </div>
         </div>
@@ -703,18 +713,15 @@ export default function NearbyGroupsPageContent() {
           >
           {filteredLocalGroups.length === 0 ? (
             <EmptyState
+              character="explorer"
               icon={MapIcon}
               title={t("Καμία εκδήλωση στην ακτίνα", "No events in this radius")}
-              description={t(
-                "Δοκιμάστε μεγαλύτερη ακτίνα ή διαφορετικά φίλτρα.",
-                "Try a larger radius or different filters.",
-              )}
               actionLabel={
                 radius < 15
-                  ? t("Ορισμός ακτίνας στα 15km", "Set radius to 15km")
+                  ? t("Ορισμός ακτίνας στα 15 χλμ", "Set radius to 15 km")
                   : radius < 25
-                    ? t("Ορισμός ακτίνας στα 25km", "Set radius to 25km")
-                    : t("Αναζήτηση Εκδηλώσεων", "Browse Events")
+                    ? t("Ορισμός ακτίνας στα 25 χλμ", "Set radius to 25 km")
+                    : t("Αναζήτηση εκδηλώσεων", "Browse Events")
               }
               onAction={
                 radius < 15
@@ -723,6 +730,8 @@ export default function NearbyGroupsPageContent() {
                     ? () => setRadius(25)
                     : () => navigate('/')
               }
+              secondaryLabel={radius >= 25 ? t('Βρες Nakamas', 'Find Nakamas') : undefined}
+              onSecondary={radius >= 25 ? () => navigate('/buddy-seek') : undefined}
             />
           ) : (
             filteredLocalGroups.map((group) => (
@@ -744,13 +753,13 @@ export default function NearbyGroupsPageContent() {
                 <div>
                   <h3 className={cn("card-heading font-bold leading-tight line-clamp-2 transition-colors", p.head, p.hoverText)}>{group.title}</h3>
                   <p className={cn("card-meta mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5", p.sub)}>
-                    <span className="capitalize">{group.category}</span>
+                    <span>{categoryLabel(group.category)}</span>
                     <span aria-hidden className="opacity-40">·</span>
-                    <span className="truncate">{group.locationArea}</span>
+                    <span className="truncate">{formatLocationArea(group.locationArea, language)}</span>
                     <span aria-hidden className="opacity-40">·</span>
                     <span className={cn("inline-flex items-center gap-1 font-semibold", p.isDark ? "text-cyan-400" : "text-cyan-700")}>
                       <MapPin className="h-3 w-3 shrink-0" aria-hidden />
-                      {group.distanceKm.toFixed(1)}km
+                      {group.distanceKm.toFixed(1)} {t('χλμ', 'km')}
                     </span>
                   </p>
                 </div>
@@ -765,9 +774,6 @@ export default function NearbyGroupsPageContent() {
               <MapIcon className="h-6 w-6" />
             </div>
             <h3 className={cn("text-sm md:text-base font-bold", p.head)}>{t("Επέκταση ακτίνας", "Expand your radius")}</h3>
-            <p className={cn("text-sm font-medium mt-1.5 mb-4", p.sub)}>
-              {t("Δεν βρίσκετε αυτό που ψάχνετε; Αυξήστε την περιοχή αναζήτησης.", "Can't find what you're looking for? Increase your search area.")}
-            </p>
             <Button
               onClick={() => setRadius(radius < 15 ? 15 : 25)}
               variant={p.isAB ? "primary" : "outline"}
@@ -776,9 +782,9 @@ export default function NearbyGroupsPageContent() {
               disabled={radius >= 25}
             >
               {radius < 15
-                ? t("Ορισμός ακτίνας στα 15km", "Set radius to 15km")
+                ? t("Ορισμός ακτίνας στα 15 χλμ", "Set radius to 15 km")
                 : radius < 25
-                  ? t("Ορισμός ακτίνας στα 25km", "Set radius to 25km")
+                  ? t("Ορισμός ακτίνας στα 25 χλμ", "Set radius to 25 km")
                   : t("Μέγιστη ακτίνα", "Max radius")}
             </Button>
           </div>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useDebounce } from './useDebounce';
 import { useStore } from '../store';
@@ -10,10 +10,22 @@ import type {
   HomeSafetyFilter,
   HomeSortParam,
 } from '../lib/homeFeedConstants';
+import {
+  emptyHomeSchedule,
+  isScheduleFilterActive,
+  parseHomeScheduleFromSearch,
+  readStoredHomeSchedule,
+  schedulesEqual,
+  serializeHomeSchedule,
+  writeStoredHomeSchedule,
+  type HomeScheduleFilter,
+} from '../lib/homeScheduleFilter';
+import { buildHomeFilterQuery, homeFilterQueryEquals, mergeHomeFilterQuery } from '../lib/homeUrlFilters';
 
 export function useHomeUrlFilters() {
   const [searchParams, setSearchParams] = useSearchParams();
   const addRecentSearch = useStore((s) => s.addRecentSearch);
+  const userId = useStore((s) => s.currentUser?.id ?? null);
 
   const initialSearch = searchParams.get('search') || '';
 
@@ -37,12 +49,32 @@ export function useHomeUrlFilters() {
   const [activeMood, setActiveMood] = useState<string | null>(() =>
     parseHomeMoodParam(searchParams.get('mood')),
   );
+  const [schedule, setScheduleState] = useState<HomeScheduleFilter>(() => {
+    const fromUrl = parseHomeScheduleFromSearch(searchParams);
+    if (isScheduleFilterActive(fromUrl)) return fromUrl;
+    return readStoredHomeSchedule(userId) ?? emptyHomeSchedule();
+  });
+
+  const setSchedule = useCallback(
+    (next: HomeScheduleFilter) => {
+      setScheduleState(next);
+      writeStoredHomeSchedule(next, userId);
+    },
+    [userId],
+  );
+
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
 
   const moodCategories = useMemo(() => getMoodCategories(activeMood), [activeMood]);
   const hasMoodFilter = activeMood !== null && moodCategories.length > 0;
 
   const debouncedSearch = useDebounce(searchQuery, 400);
-  const sortParam = (searchParams.get('sort') as HomeSortParam) || 'Relevance';
+  const searchQueryRef = useRef(searchQuery);
+  searchQueryRef.current = searchQuery;
+  const debouncedSearchRef = useRef(debouncedSearch);
+  debouncedSearchRef.current = debouncedSearch;
+  const sortParam = (searchParams.get('sort') as HomeSortParam) || 'Distance';
 
   const setSortParam = useCallback(
     (value: HomeSortParam) => {
@@ -57,7 +89,9 @@ export function useHomeUrlFilters() {
     setActiveMood(null);
   }, []);
 
-  // Keep filter state in sync when URL changes (browser back/forward, shared links).
+  // URL → state only when the address actually changes (back/forward, shared link).
+  // Do not depend on local filter state: that races the state → URL write and
+  // ping-pongs Theater & Dance with All after the user dismisses the chip.
   useEffect(() => {
     const cat = searchParams.get('cat') || 'All';
     const tag = searchParams.get('tag') || 'All';
@@ -67,43 +101,43 @@ export function useHomeUrlFilters() {
     const dist = (searchParams.get('dist') as HomeRadiusFilter) || 'Any';
     const mood = parseHomeMoodParam(searchParams.get('mood'));
 
-    if (cat !== activeCategory) setActiveCategory(cat);
-    if (tag !== tagFilter) setTagFilter(tag);
-    if (price !== priceFilter) setPriceFilter(price);
-    if (date !== dateFilter) setDateFilter(date);
-    if (safety !== safetyFilter) setSafetyFilter(safety);
-    if (dist !== radiusFilter) setRadiusFilter(dist);
-    if (mood !== activeMood) setActiveMood(mood);
+    setActiveCategory((prev) => (prev === cat ? prev : cat));
+    setTagFilter((prev) => (prev === tag ? prev : tag));
+    setPriceFilter((prev) => (prev === price ? prev : price));
+    setDateFilter((prev) => (prev === date ? prev : date));
+    setSafetyFilter((prev) => (prev === safety ? prev : safety));
+    setRadiusFilter((prev) => (prev === dist ? prev : dist));
+    setActiveMood((prev) => (prev === mood ? prev : mood));
+
+    const fromUrl = parseHomeScheduleFromSearch(searchParams);
+    if (isScheduleFilterActive(fromUrl)) {
+      setScheduleState((prev) => (schedulesEqual(prev, fromUrl) ? prev : fromUrl));
+    }
 
     const urlSearch = searchParams.get('search') || '';
-    if (urlSearch !== debouncedSearch && searchQuery === debouncedSearch) {
+    if (
+      urlSearch !== debouncedSearchRef.current &&
+      searchQueryRef.current === debouncedSearchRef.current
+    ) {
       setSearchQuery(urlSearch);
     }
-  }, [
-    searchParams,
-    activeCategory,
-    tagFilter,
-    priceFilter,
-    dateFilter,
-    safetyFilter,
-    radiusFilter,
-    activeMood,
-    debouncedSearch,
-    searchQuery,
-  ]);
+  }, [searchParams]);
 
   useEffect(() => {
-    const params = new URLSearchParams();
-    if (debouncedSearch) params.set('search', debouncedSearch);
-    if (activeCategory !== 'All') params.set('cat', activeCategory);
-    if (tagFilter !== 'All') params.set('tag', tagFilter);
-    if (priceFilter !== 'All') params.set('price', priceFilter);
-    if (dateFilter !== 'Any') params.set('date', dateFilter);
-    if (safetyFilter !== 'All') params.set('safety', safetyFilter);
-    if (radiusFilter !== 'Any') params.set('dist', radiusFilter);
-    if (sortParam !== 'Relevance') params.set('sort', sortParam);
-    if (activeMood) params.set('mood', activeMood);
-    setSearchParams(params, { replace: true });
+    const filters = buildHomeFilterQuery({
+      search: debouncedSearch,
+      category: activeCategory,
+      tag: tagFilter,
+      price: priceFilter,
+      date: dateFilter,
+      safety: safetyFilter,
+      dist: radiusFilter,
+      sort: sortParam,
+      mood: activeMood,
+      schedule: serializeHomeSchedule(schedule),
+    });
+    if (homeFilterQueryEquals(filters, searchParamsRef.current)) return;
+    setSearchParams(mergeHomeFilterQuery(searchParamsRef.current, filters), { replace: true });
     if (debouncedSearch.trim()) addRecentSearch(debouncedSearch.trim());
   }, [
     debouncedSearch,
@@ -115,6 +149,7 @@ export function useHomeUrlFilters() {
     radiusFilter,
     sortParam,
     activeMood,
+    schedule,
     setSearchParams,
     addRecentSearch,
   ]);
@@ -132,6 +167,7 @@ export function useHomeUrlFilters() {
       safetyFilter !== 'All' ||
       radiusFilter !== 'Any' ||
       hasMoodFilter ||
+      isScheduleFilterActive(schedule) ||
       searchQuery.length > 0,
     [
       activeCategory,
@@ -141,6 +177,7 @@ export function useHomeUrlFilters() {
       safetyFilter,
       radiusFilter,
       hasMoodFilter,
+      schedule,
       searchQuery,
     ],
   );
@@ -148,14 +185,16 @@ export function useHomeUrlFilters() {
   const activeFilterCount = useMemo(
     () =>
       [
+        activeCategory !== 'All',
         priceFilter !== 'All',
         dateFilter !== 'Any',
         safetyFilter !== 'All',
         radiusFilter !== 'Any',
         tagFilter !== 'All',
         hasMoodFilter,
+        isScheduleFilterActive(schedule),
       ].filter(Boolean).length,
-    [priceFilter, dateFilter, safetyFilter, radiusFilter, tagFilter, hasMoodFilter],
+    [activeCategory, priceFilter, dateFilter, safetyFilter, radiusFilter, tagFilter, hasMoodFilter, schedule],
   );
 
   const clearUrlFilters = useCallback(() => {
@@ -167,7 +206,8 @@ export function useHomeUrlFilters() {
     setRadiusFilter('Any');
     setSearchQuery('');
     setActiveMood(null);
-  }, []);
+    setSchedule(emptyHomeSchedule());
+  }, [setSchedule]);
 
   return {
     searchParams,
@@ -199,5 +239,7 @@ export function useHomeUrlFilters() {
     hasActiveFilters,
     activeFilterCount,
     clearUrlFilters,
+    schedule,
+    setSchedule,
   };
 }

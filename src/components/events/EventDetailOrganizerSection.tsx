@@ -7,6 +7,8 @@ import { tierLabelEl, tierLabelEn } from '../../lib/trust';
 import { cn } from '../../lib/utils';
 import type { User } from '../../types';
 import type { EventDetailMapAccent } from './EventDetailMapSection';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
+import { countNoun } from '../../lib/plural';
 
 interface OrganizerTokens {
   sectionBorder: string;
@@ -154,21 +156,21 @@ export function EventDetailOrganizerSection({
   const defaultBio =
     hostedCount > 0
       ? t(
-          `Επαληθευμένος Διοργανωτής • ${hostedCount} εκδηλώσεις`,
-          `Verified Organizer • ${hostedCount} events hosted`,
+          `Επαληθευμένος διοργανωτής • ${countNoun(hostedCount, 'εκδήλωση', 'εκδηλώσεις')}`,
+          `Verified Organizer • ${countNoun(hostedCount, 'event', 'events')} hosted`,
         )
-      : t('Επαληθευμένος Διοργανωτής', 'Verified Organizer');
+      : t('Επαληθευμένος διοργανωτής', 'Verified Organizer');
 
   const trustTierLabel =
     organizer.trustTier === '3_high_trust'
-      ? t('ΥΨΗΛΗ ΕΜΠΙΣΤΟΣΥΝΗ', 'HIGH TRUST')
-      : t(tierLabelEl(organizer.trustTier).toUpperCase(), tierLabelEn(organizer.trustTier).toUpperCase());
+      ? t('Πλήρως επαληθευμένο', 'Fully verified')
+      : t(tierLabelEl(organizer.trustTier), tierLabelEn(organizer.trustTier));
 
   return (
     <div className={cn('pt-5 border-t mt-5', tok.sectionBorder, className)}>
       <div className="flex items-center justify-between mb-4">
         <h3 className={cn('text-xs font-bold tracking-wide mt-1', tok.heading)}>
-          {t('Διοργανωτής Εκδήλωσης', 'Event Organizer')}
+          {t('Διοργανωτής εκδήλωσης', 'Event Organizer')}
         </h3>
       </div>
       <div className={cn('flex items-center justify-between p-4', tok.card)}>
@@ -180,12 +182,9 @@ export function EventDetailOrganizerSection({
             )}
           >
             {organizer.photoUrl ? (
-              <img
-                referrerPolicy="no-referrer"
-                src={organizer.photoUrl}
-                alt={organizer.name}
-                className="w-full h-full object-cover"
-              />
+              <span className="flex h-full w-full items-center justify-center text-xs font-bold">
+                <PhotoOrInitials src={organizer.photoUrl} name={organizer.name} imgClassName="w-full h-full object-cover" />
+              </span>
             ) : (
               <div
                 className={cn(
@@ -201,7 +200,7 @@ export function EventDetailOrganizerSection({
             <div className="flex items-center gap-1.5 flex-wrap">
               <Link
                 to={`/organizer/${organizer.id}`}
-                className={cn('card-heading-lg font-bold transition-colors', tok.name)}
+                className={cn('tap-area-y card-heading-lg font-bold transition-colors', tok.name)}
               >
                 {organizer.name}
               </Link>
@@ -222,7 +221,7 @@ export function EventDetailOrganizerSection({
                 variant="outline"
                 className={cn('text-2xs py-0 px-1.5 shadow-none', tok.reliabilityBadge)}
               >
-                {organizer.reliabilityScore}% {t('ΑΞΙΟΠΙΣΤΙΑ', 'RELIABILITY')}
+                {organizer.reliabilityScore}% {t('Αξιοπιστία', 'Reliability')}
               </Badge>
             </div>
             <p className={cn('text-xs mt-0.5 font-medium', tok.bio)}>
@@ -236,7 +235,7 @@ export function EventDetailOrganizerSection({
           className="hidden sm:flex"
           onClick={() => navigate(`/organizer/${organizer.id}`)}
         >
-          {t('Προβολή Προφίλ', 'View Profile')}
+          {t('Προβολή προφίλ', 'View Profile')}
         </Button>
       </div>
     </div>

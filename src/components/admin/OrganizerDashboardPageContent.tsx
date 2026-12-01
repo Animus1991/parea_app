@@ -22,13 +22,16 @@ import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { useLanguage } from '../../lib/i18n';
 import { usePageContrast } from '../../hooks/usePageContrast';
 import { cn } from '../../lib/utils';
+import { APP_TYPO } from '../../lib/typographyTokens';
 import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
 import { EmptyState } from '../common/EmptyState';
-import { CopilotInlinePrompt } from '../copilot/CopilotInlinePrompt';
 import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
 import { useStore } from '../../store';
 import { toast } from 'sonner';
+import { useCategoryLabel } from '../../hooks/useCategoryLabel';
+import { formatEur } from '../../lib/money';
+import { countNoun } from '../../lib/plural';
 
 const QUICK_TEMPLATES = [
   { labelEl: 'Πεζοπορία', labelEn: 'Hiking', icon: '🥾' },
@@ -39,6 +42,7 @@ const QUICK_TEMPLATES = [
 
 export default function OrganizerDashboardPageContent() {
   const { t, tu, language } = useLanguage();
+  const categoryLabel = useCategoryLabel();
   const p = usePageContrast();
   const navigate = useNavigate();
   const currentUser = useStore((s) => s.currentUser);
@@ -96,7 +100,7 @@ export default function OrganizerDashboardPageContent() {
     const dayNames =
       language === 'en'
         ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-        : ['Δευ', 'Τρι', 'Τετ', 'Πεμ', 'Παρ', 'Σαβ', 'Κυρ'];
+        : ['Δευ', 'Τρί', 'Τετ', 'Πέμ', 'Παρ', 'Σάβ', 'Κυρ'];
     const baseViews = Math.max(12, liveStats.participants * 14 + liveStats.active * 48);
     const baseClicks = Math.max(4, Math.round(baseViews * 0.38));
     return dayNames.map((name, i) => {
@@ -126,8 +130,8 @@ export default function OrganizerDashboardPageContent() {
       labelEl: 'Συμμετέχοντες',
       labelEn: 'Participants',
       val: String(liveStats.participants),
-      trendEl: t('Σε ομάδες σας', 'Across your groups'),
-      trendEn: t('Σε ομάδες σας', 'Across your groups'),
+      trendEl: t('Στις ομάδες σου', 'Across your groups'),
+      trendEn: t('Στις ομάδες σου', 'Across your groups'),
       icon: Users,
       iconWrap: 'bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800',
       iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -147,7 +151,7 @@ export default function OrganizerDashboardPageContent() {
     {
       labelEl: 'Έσοδα',
       labelEn: 'Revenue',
-      val: `€${liveStats.revenue}`,
+      val: formatEur(liveStats.revenue, language),
       trendEl: t('Από επί πληρωμή', 'From paid events'),
       trendEn: t('Από επί πληρωμή', 'From paid events'),
       icon: DollarSign,
@@ -194,29 +198,29 @@ export default function OrganizerDashboardPageContent() {
   };
 
   usePublishPageSnapshot({
-    titleEl: 'Πίνακας Διοργανωτή',
+    titleEl: 'Πίνακας διοργανωτή',
     titleEn: 'Organizer Workspace',
     state: section,
-    summaryEl: `${liveStats.active} ενεργές · €${liveStats.revenue} έσοδα ομάδων`,
-    summaryEn: `${liveStats.active} active · €${liveStats.revenue} group revenue`,
+    summaryEl: `${liveStats.active} ενεργές · ${formatEur(liveStats.revenue, 'el')} έσοδα ομάδων`,
+    summaryEn: `${liveStats.active} active · ${formatEur(liveStats.revenue, 'en')} group revenue`,
     visibleIds: myEvents.slice(0, 8).map((e) => e.id),
   });
 
   return (
-    <div className="mx-auto w-full max-w-full min-w-0 space-y-5 pb-4 animate-in fade-in duration-500">
+    <div className="mx-auto w-full max-w-full min-w-0 space-y-4 pb-4 animate-in fade-in duration-500">
       <div
         className={cn(
           'relative overflow-hidden p-4 md:p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-soft border',
-          p.isDark ? 'bg-[hsl(220_16%_16%)] border-[hsl(220_13%_22%)]' : 'bg-gradient-to-br from-indigo-900 to-purple-900 border-indigo-800 text-white',
+          p.isDark ? 'bg-[hsl(220_16%_16%)] border-[hsl(220_13%_22%)]' : 'bg-gradient-to-br from-hero-from to-hero-to border-hero-from text-hero-fg',
         )}
       >
         <div className="flex items-center gap-4 relative z-10">
           <div className="w-11 h-11 rounded-2xl flex items-center justify-center bg-white/10 backdrop-blur-md shadow-soft border border-white/20">
-            <Activity className="w-7 h-7 text-white" />
+            <Activity className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h1 className={cn('text-sm md:text-base font-extrabold tracking-tight', p.isDark ? p.head : 'text-white')}>
-              {t('Πίνακας Διοργανωτή', 'Organizer Workspace')}
+            <h1 className={cn(APP_TYPO.pageTitle, p.isDark ? p.head : 'text-white')}>
+              {t('Πίνακας διοργανωτή', 'Organizer Workspace')}
             </h1>
             <p className={cn('text-sm font-medium mt-1', p.isDark ? p.sub : 'text-indigo-200')}>
               {t(
@@ -233,7 +237,7 @@ export default function OrganizerDashboardPageContent() {
             onClick={() => navigate('/create')}
             className="w-full md:w-auto font-bold px-4 shadow-soft hover:shadow-soft-md rounded-2xl"
           >
-            <Plus className="w-5 h-5 mr-1" /> {t('Νέα Εκδήλωση', 'New Event')}
+            <Plus className="w-5 h-5 mr-1" /> {t('Νέα εκδήλωση', 'New Event')}
           </Button>
         </div>
 
@@ -244,13 +248,6 @@ export default function OrganizerDashboardPageContent() {
           </>
         )}
       </div>
-
-      <CopilotInlinePrompt
-        title={{
-          el: 'Ρώτα το AI για τις εκδηλώσεις και τα έσοδά σου',
-          en: 'Ask AI about your events and earnings',
-        }}
-      />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {statsCards.map((stat, i) => {
@@ -263,17 +260,17 @@ export default function OrganizerDashboardPageContent() {
                 <span className={cn('w-8 h-8 rounded-lg flex items-center justify-center', stat.iconWrap)}>
                   <stat.icon className={cn('w-4 h-4', stat.iconColor)} />
                 </span>
-                <span className={cn('text-xs font-bold uppercase tracking-widest', p.muted)}>
+                <span className={cn('text-xs font-bold tracking-widest', p.muted)}>
                   {tu(stat.labelEl, stat.labelEn)}
                 </span>
               </div>
               <div>
-                <p className={cn('text-sm md:text-base font-black tabular-nums leading-none', p.head)}>{stat.val}</p>
+                <p className={cn('text-sm md:text-base font-bold tabular-nums leading-none', p.head)}>{stat.val}</p>
                 <p className={cn('text-xs font-bold mt-1', stat.trendColor)}>
                   {isRevenue
                     ? t('Άνοιγμα πορτοφολιού', 'Open wallet')
                     : isReliability
-                      ? t('Κέντρο εμπιστοσύνης', 'Trust center')
+                      ? t('Αξιοπιστία', 'Trust center')
                       : stat.trendEl}
                 </p>
               </div>
@@ -310,7 +307,7 @@ export default function OrganizerDashboardPageContent() {
       />
 
       {section === 'events' && (
-        <div role="tabpanel" id="organizer-panel-events" aria-labelledby="organizer-tab-events" className="space-y-5">
+        <div role="tabpanel" id="organizer-panel-events" aria-labelledby="organizer-tab-events" className="space-y-4">
       <div
         className={cn(
           'p-4 rounded-2xl border shadow-soft flex flex-col md:flex-row items-center justify-between gap-4',
@@ -320,11 +317,11 @@ export default function OrganizerDashboardPageContent() {
       >
         <div>
           <h3 className={cn('text-sm md:text-base font-bold tracking-tight', p.head)}>
-            {t('Γρήγορη Δημιουργία', 'Quick Create')}
+            {t('Γρήγορη δημιουργία', 'Quick Create')}
           </h3>
           <p className={cn('text-sm font-medium mt-1', p.muted)}>
             {t(
-              'Χρησιμοποιήστε έτοιμα πρότυπα για τη νέα σας εκδήλωση.',
+              'Χρησιμοποίησε έτοιμα πρότυπα για τη νέα σου εκδήλωση.',
               'Use ready-made templates for your next event.',
             )}
           </p>
@@ -350,19 +347,16 @@ export default function OrganizerDashboardPageContent() {
       </div>
 
       <div className="space-y-4">
-        <h2 className={cn('text-sm md:text-base font-extrabold tracking-tight flex items-center gap-2', p.head)}>
+        <h2 className={cn('text-sm md:text-base font-bold tracking-tight flex items-center gap-2', p.head)}>
           <Calendar className={cn('w-5 h-5', p.iconAccent)} /> {t('Οι Εκδηλώσεις μου', 'My Events')}
         </h2>
 
         {myEvents.length === 0 ? (
           <EmptyState
+            character="host"
             icon={Calendar}
-            title={t('Δεν έχετε ακόμα εκδηλώσεις', 'No events yet')}
-            description={t(
-              'Δημιουργήστε την πρώτη σας εμπειρία για να εμφανιστεί εδώ.',
-              'Create your first experience to see it here.',
-            )}
-            actionLabel={t('Νέα Εκδήλωση', 'New Event')}
+            title={t('Δεν έχεις ακόμα εκδηλώσεις', 'No events yet')}
+            actionLabel={t('Νέα εκδήλωση', 'New Event')}
             onAction={() => navigate('/create')}
           />
         ) : (
@@ -394,7 +388,7 @@ export default function OrganizerDashboardPageContent() {
                             : 'bg-cyan-50 text-cyan-700 border-cyan-200',
                         )}
                       >
-                        {ev.category}
+                        {categoryLabel(ev.category)}
                       </Badge>
                       <span className={cn('text-xs font-bold flex items-center gap-1', p.muted)}>
                         <Clock className="w-3.5 h-3.5" aria-hidden /> {relativeWhen(ev.date)}
@@ -405,10 +399,10 @@ export default function OrganizerDashboardPageContent() {
 
                   <div className="flex items-center gap-4">
                     <div className={cn('text-right border-r pr-4', p.borderB)}>
-                      <p className={cn('text-sm md:text-base font-black tabular-nums leading-none', p.head)}>
+                      <p className={cn('text-sm md:text-base font-bold tabular-nums leading-none', p.head)}>
                         {memberCount}/{capacity || '—'}
                       </p>
-                      <p className={cn('text-xs font-bold uppercase tracking-widest', p.muted)}>
+                      <p className={cn('text-xs font-bold tracking-widest', p.muted)}>
                         {tu('Θέσεις', 'Spots')}
                       </p>
                     </div>
@@ -421,9 +415,9 @@ export default function OrganizerDashboardPageContent() {
 
                 <div className="p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="md:col-span-2 space-y-4">
-                    <h4 className={cn('text-xs font-bold uppercase tracking-widest flex items-center gap-2', p.muted)}>
+                    <h4 className={cn('text-xs font-bold tracking-widest flex items-center gap-2', p.muted)}>
                       <Users className="w-4 h-4" />
-                      {t('Διαχείριση Ομάδων', 'Group Management')}
+                      {t('Διαχείριση ομάδων', 'Group Management')}
                     </h4>
 
                     {eventGroups.length === 0 ? (
@@ -452,7 +446,7 @@ export default function OrganizerDashboardPageContent() {
                                   </p>
                                   <span
                                     className={cn(
-                                      'text-xs font-black px-1.5 py-0.5 rounded-lg',
+                                      'text-xs font-bold px-1.5 py-0.5 rounded-lg',
                                       full
                                         ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400'
                                         : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400',
@@ -470,7 +464,7 @@ export default function OrganizerDashboardPageContent() {
                               <button
                                 type="button"
                                 className={cn(
-                                  'relative p-2 min-h-10 min-w-10 flex items-center justify-center rounded-full border shadow-soft transition-colors',
+                                  'relative p-2 min-h-8 min-w-8 flex items-center justify-center rounded-full border shadow-soft transition-colors',
                                   p.isDark
                                     ? 'bg-gray-800 border-gray-700 text-cyan-400 hover:bg-gray-700'
                                     : 'bg-white border-gray-200 text-cyan-600 hover:bg-cyan-50',
@@ -489,7 +483,7 @@ export default function OrganizerDashboardPageContent() {
                   </div>
 
                   <div className="space-y-4">
-                    <h4 className={cn('text-xs font-bold uppercase tracking-widest flex items-center gap-2', p.muted)}>
+                    <h4 className={cn('text-xs font-bold tracking-widest flex items-center gap-2', p.muted)}>
                       {actionsMode === 'full' ? (
                         <>
                           <TrendingUp className="w-4 h-4" />
@@ -510,7 +504,7 @@ export default function OrganizerDashboardPageContent() {
                       {actionsMode === 'full' && primaryGroupId && (
                         <>
                           <Button variant="outline" className="w-full justify-between rounded-2xl" size="sm" onClick={() => handleAnnouncement(primaryGroupId)}>
-                            {t('Αποστολή Ανακοίνωσης', 'Send Announcement')}
+                            {t('Αποστολή ανακοίνωσης', 'Send Announcement')}
                             <ArrowRight className="w-3.5 h-3.5 opacity-50" />
                           </Button>
                           <Button
@@ -523,7 +517,7 @@ export default function OrganizerDashboardPageContent() {
                             size="sm"
                             onClick={() => handleMeetingPoint(primaryGroupId)}
                           >
-                            {t('Δημοσίευση Τοποθεσίας', 'Publish Meeting Point')}
+                            {t('Δημοσίευση τοποθεσίας', 'Publish Meeting Point')}
                             <ArrowRight className="w-3.5 h-3.5 opacity-50" />
                           </Button>
                           <Button
@@ -532,7 +526,7 @@ export default function OrganizerDashboardPageContent() {
                             size="sm"
                             onClick={() => handleCancelEvent(ev.id)}
                           >
-                            {t('Ακύρωση Εκδήλωσης', 'Cancel Event')}
+                            {t('Ακύρωση εκδήλωσης', 'Cancel Event')}
                           </Button>
                         </>
                       )}
@@ -559,11 +553,11 @@ export default function OrganizerDashboardPageContent() {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className={cn('text-sm md:text-base font-bold tracking-tight', p.head)}>
-                {t('Επισκεψιμότητα Εκδηλώσεων', 'Event Traffic')}
+                {t('Επισκεψιμότητα εκδηλώσεων', 'Event Traffic')}
               </h3>
               <p className={cn('text-xs font-medium mt-1', p.muted)}>
                 {t(
-                  'Εκτίμηση 7 ημερών από τις εκδηλώσεις/μέλη σας (demo analytics)',
+                  'Εκτίμηση 7 ημερών από τις εκδηλώσεις/μέλη σου (demo analytics)',
                   '7-day estimate from your events/members (demo analytics)',
                 )}
               </p>
@@ -571,13 +565,13 @@ export default function OrganizerDashboardPageContent() {
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5">
                 <div className="w-2 h-2 rounded-full bg-indigo-500" />
-                <span className={cn('text-xs uppercase font-bold', p.muted)}>
+                <span className={cn('text-xs font-bold', p.muted)}>
                   {tu('Προβολές', 'Views')}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="w-2 h-2 rounded-full bg-cyan-400" />
-                <span className={cn('text-xs uppercase font-bold', p.muted)}>
+                <span className={cn('text-xs font-bold', p.muted)}>
                   {tu('Κλικ', 'Clicks')}
                 </span>
               </div>
@@ -641,10 +635,10 @@ export default function OrganizerDashboardPageContent() {
         >
           <div>
             <h3 className={cn('text-sm md:text-base font-bold tracking-tight mb-4', p.head)}>
-              {t('Συνολική Πληρότητα', 'Overall Fill Rate')}
+              {t('Συνολική πληρότητα', 'Overall Fill Rate')}
             </h3>
             <div className="flex items-end justify-between mb-2">
-              <span className="text-sm md:text-base font-black text-cyan-600 dark:text-cyan-400 leading-none tabular-nums">{liveStats.fillPct}%</span>
+              <span className="text-sm md:text-base font-bold text-cyan-600 dark:text-cyan-400 leading-none tabular-nums">{liveStats.fillPct}%</span>
               <span className={cn('text-xs font-bold tabular-nums', p.muted)}>
                 {t(`${liveStats.participants}/${liveStats.capacity} θέσεις`, `${liveStats.participants}/${liveStats.capacity} spots`)}
               </span>
@@ -658,7 +652,7 @@ export default function OrganizerDashboardPageContent() {
           </div>
 
           <div>
-            <h3 className={cn('text-sm font-bold uppercase tracking-wider mb-4', p.head)}>
+            <h3 className={cn('text-sm font-bold tracking-wider mb-4', p.head)}>
               {tu('Ικανοποίηση Κοινού', 'Audience Satisfaction')}
             </h3>
             <div className="grid grid-cols-3 gap-3">
@@ -668,12 +662,12 @@ export default function OrganizerDashboardPageContent() {
                   p.isDark ? 'bg-emerald-900/10 border-emerald-900/30' : 'bg-emerald-50 border-emerald-100',
                 )}
               >
-                <p className={cn('text-sm md:text-base font-black tabular-nums leading-none', p.isDark ? 'text-emerald-400' : 'text-emerald-700')}>
+                <p className={cn('text-sm md:text-base font-bold tabular-nums leading-none', p.isDark ? 'text-emerald-400' : 'text-emerald-700')}>
                   {liveStats.reviews ? `${liveStats.positive}%` : '—'}
                 </p>
                 <p
                   className={cn(
-                    'text-xs sm:text-xs font-bold uppercase tracking-widest mt-1',
+                    'text-xs sm:text-xs font-bold tracking-widest mt-1',
                     p.isDark ? 'text-emerald-500' : 'text-emerald-600',
                   )}
                 >
@@ -686,12 +680,12 @@ export default function OrganizerDashboardPageContent() {
                   p.isDark ? 'bg-amber-900/10 border-amber-900/30' : 'bg-amber-50 border-amber-100',
                 )}
               >
-                <p className={cn('text-sm md:text-base font-black tabular-nums leading-none', p.isDark ? 'text-amber-400' : 'text-amber-700')}>
+                <p className={cn('text-sm md:text-base font-bold tabular-nums leading-none', p.isDark ? 'text-amber-400' : 'text-amber-700')}>
                   {liveStats.reviews ? `${liveStats.neutral}%` : '—'}
                 </p>
                 <p
                   className={cn(
-                    'text-xs sm:text-xs font-bold uppercase tracking-widest mt-1',
+                    'text-xs sm:text-xs font-bold tracking-widest mt-1',
                     p.isDark ? 'text-amber-500' : 'text-amber-600',
                   )}
                 >
@@ -704,12 +698,12 @@ export default function OrganizerDashboardPageContent() {
                   p.isDark ? 'bg-red-900/10 border-red-900/30' : 'bg-red-50 border-red-100',
                 )}
               >
-                <p className={cn('text-sm md:text-base font-black tabular-nums leading-none', p.isDark ? 'text-red-400' : 'text-red-700')}>
+                <p className={cn('text-sm md:text-base font-bold tabular-nums leading-none', p.isDark ? 'text-red-400' : 'text-red-700')}>
                   {liveStats.reviews ? `${liveStats.negative}%` : '—'}
                 </p>
                 <p
                   className={cn(
-                    'text-xs sm:text-xs font-bold uppercase tracking-widest mt-1',
+                    'text-xs sm:text-xs font-bold tracking-widest mt-1',
                     p.isDark ? 'text-red-500' : 'text-red-600',
                   )}
                 >
@@ -729,8 +723,8 @@ export default function OrganizerDashboardPageContent() {
                 {liveStats.quote
                   ? `«${liveStats.quote}»`
                   : t(
-                      `Δεν υπάρχουν ακόμη σχόλια (${liveStats.reviews} αξιολογήσεις). Τα σχόλια των συμμετεχόντων θα εμφανίζονται εδώ.`,
-                      `No comments yet (${liveStats.reviews} reviews). Participant comments will appear here.`,
+                      `Δεν υπάρχουν ακόμη σχόλια (${countNoun(liveStats.reviews, 'αξιολόγηση', 'αξιολογήσεις')}). Τα σχόλια των συμμετεχόντων θα εμφανίζονται εδώ.`,
+                      `No comments yet (${countNoun(liveStats.reviews, 'review', 'reviews')}). Participant comments will appear here.`,
                     )}
               </p>
             </div>

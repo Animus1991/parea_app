@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, X } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
@@ -6,7 +5,16 @@ import { useHomeTheme } from '../../hooks/useHomeTheme';
 import { useThemeStyles } from '../../hooks/useThemeStyles';
 import { useStore } from '../../store';
 
-const DISMISS_KEY = 'nakamas.homeVerifyBanner.dismissed';
+import { DISMISS_EVENT, DISMISS_KEY, useHomeVerifyNeeded } from '../../hooks/useHomeVerifyNeeded';
+
+function dismissHomeVerify() {
+  try {
+    sessionStorage.setItem(DISMISS_KEY, '1');
+  } catch {
+    /* ignore */
+  }
+  window.dispatchEvent(new Event(DISMISS_EVENT));
+}
 
 /**
  * Soft home nudge when email or phone is unverified — does not block Explore.
@@ -18,61 +26,39 @@ export function HomeVerifyBanner() {
   const h = useHomeTheme();
   const tok = useThemeStyles();
   const currentUser = useStore((s) => s.currentUser);
-  const [dismissed, setDismissed] = useState(true);
+  const needed = useHomeVerifyNeeded();
 
-  useEffect(() => {
-    try {
-      setDismissed(sessionStorage.getItem(DISMISS_KEY) === '1');
-    } catch {
-      setDismissed(false);
-    }
-  }, []);
-
-  if (!currentUser) return null;
-  if (currentUser.emailVerified && currentUser.phoneVerified) return null;
-  if (dismissed) return null;
+  if (!needed || !currentUser) return null;
 
   const needsEmail = !currentUser.emailVerified;
   const needsPhone = !currentUser.phoneVerified;
   const title = needsEmail && needsPhone
-    ? t('Επαληθεύστε email και τηλέφωνο', 'Verify email and phone')
+    ? t('Επαλήθευσε email και τηλέφωνο', 'Verify email and phone')
     : needsEmail
-      ? t('Επαληθεύστε το email σας', 'Verify your email')
-      : t('Επαληθεύστε το τηλέφωνό σας', 'Verify your phone');
-  const body = t(
-    'Η επαλήθευση ανεβάζει το Trust Score και ξεκλειδώνει περισσότερες συνδέσεις.',
-    'Verification raises your Trust Score and unlocks more connections.',
-  );
+      ? t('Επαλήθευσε το email σου', 'Verify your email')
+      : t('Επαλήθευσε το τηλέφωνό σου', 'Verify your phone');
 
-  const dismiss = () => {
-    try {
-      sessionStorage.setItem(DISMISS_KEY, '1');
-    } catch {
-      /* ignore */
-    }
-    setDismissed(true);
-  };
+  const dismiss = () => dismissHomeVerify();
 
   return (
     <section
-      className={`rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-soft relative ${h.feedbackBanner}`}
+      className={`rounded-2xl px-3.5 py-2.5 flex flex-row items-center justify-between gap-3 border relative ${tok.isDark ? 'border-white/10' : 'border-gray-200 bg-white/60'}`}
     >
-      <div className="flex gap-3 items-center pr-8 sm:pr-0">
+      <div className="flex gap-2.5 items-center min-w-0">
         <div
-          className={`p-2 text-cyan-600 rounded-full shadow-soft shrink-0 ${tok.isDark ? 'bg-gray-800' : 'bg-white'}`}
+          className="text-cyan-600 shrink-0"
         >
           <ShieldCheck className="w-4 h-4" aria-hidden />
         </div>
         <div>
           <h3 className={`text-sm font-bold ${h.feedbackTitle}`}>{title}</h3>
-          <p className={`text-xs font-medium mt-0.5 leading-relaxed ${h.feedbackBody}`}>{body}</p>
         </div>
       </div>
-      <div className="flex items-center gap-2 w-full sm:w-auto">
+      <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={() => navigate('/verification')}
-          className={`text-xs tracking-wider font-bold px-4 py-2 rounded-full whitespace-nowrap flex-1 sm:flex-none shadow-soft transition-all duration-200 ${h.feedbackBtn}`}
+          className={`text-xs tracking-wide font-bold px-3.5 py-1.5 min-h-8 rounded-full whitespace-nowrap shadow-soft transition-all duration-200 ${h.feedbackBtn}`}
         >
           {t('Επαλήθευση', 'Verify')}
         </button>

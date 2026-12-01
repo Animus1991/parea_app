@@ -1,9 +1,10 @@
-import { format, parseISO } from 'date-fns';
-import { el } from 'date-fns/locale';
 import { sharedInterestCount } from './companyRequestUtils';
+import { interestLabel } from './interests';
 import type { CompanyRequest, MeetingPreference } from '../types/companyRequest';
 import type { Event, Group, User } from '../types';
 import type { BuddySeekDiscoveryItem } from '../hooks/useBuddySeekDiscovery';
+import { formatPlanWhen } from './dateLocale';
+import { countNoun } from './plural';
 
 export type PlanRoleKind = 'seeker' | 'group_builder' | 'coordinator';
 
@@ -17,7 +18,7 @@ export interface PlansFormingEnrichedItem extends BuddySeekDiscoveryItem {
   location: string;
   groupSizeLabel: { el: string; en: string };
   meetingLabel: { el: string; en: string };
-  matchReason: { el: string; en: string };
+  matchReason: { el: string; en: string } | null;
   intentLabel: { el: string; en: string };
   roleLabel: { el: string; en: string; kind: PlanRoleKind };
   isSavedEvent: boolean;
@@ -52,41 +53,29 @@ export function plansFormingMatchReason(
   viewer: User,
   seeker: User,
   event: Event,
-  request: CompanyRequest,
+  _request: CompanyRequest,
   savedEventIds: string[],
-): { el: string; en: string } {
+): { el: string; en: string } | null {
   const shared = sharedInterestCount(viewer, seeker, event);
   if (savedEventIds.includes(event.id) && shared > 0) {
     return {
-      el: `Αποθηκευμένη εκδήλωση · ${shared} κοινά ενδιαφέροντα`,
-      en: `Saved event · ${shared} shared interests`,
+      el: `Αποθηκευμένη εκδήλωση · ${countNoun(shared, 'κοινό ενδιαφέρον', 'κοινά ενδιαφέροντα')}`,
+      en: `Saved event · ${countNoun(shared, 'shared interest', 'shared interests')}`,
     };
   }
   if (savedEventIds.includes(event.id)) {
     return {
-      el: 'Αποθηκευμένη εκδήλωση — ίδιο σχέδιο',
-      en: 'Saved event — same plan context',
+      el: 'Αποθηκευμένη εκδήλωση',
+      en: 'Saved event',
     };
   }
   if (shared > 0) {
     return {
-      el: `${shared} κοινά ενδιαφέροντα · ${event.category}`,
-      en: `${shared} shared interests · ${event.category}`,
+      el: `${countNoun(shared, 'κοινό ενδιαφέρον', 'κοινά ενδιαφέροντα')} · ${interestLabel(event.category, 'el')}`,
+      en: `${countNoun(shared, 'shared interest', 'shared interests')} · ${interestLabel(event.category, 'en')}`,
     };
   }
-  if (request.visibilityMode === 'public_event_page') {
-    return { el: 'Δημόσιο στο πλαίσιο της εκδήλωσης', en: 'Public on event page' };
-  }
-  if (request.visibilityMode === 'same_event_viewers') {
-    return {
-      el: 'Βλέπετε την ίδια εκδήλωση',
-      en: 'You are viewing the same event',
-    };
-  }
-  return {
-    el: 'Συμβατό με τις ρυθμίσεις ορατότητάς σας',
-    en: 'Matches your visibility preferences',
-  };
+  return null;
 }
 
 export function lookingForTypeLabel(
@@ -107,7 +96,7 @@ export function meetingPreferenceLabel(pref: MeetingPreference): { el: string; e
     at_venue: { el: 'Στον χώρο', en: 'At venue' },
     coffee_before: { el: 'Καφές πριν', en: 'Coffee before' },
     walk_after: { el: 'Μετά την εκδήλωση', en: 'After the event' },
-    chat_first: { el: 'Chat πρώτα', en: 'Chat first' },
+    chat_first: { el: 'Συνομιλία πρώτα', en: 'Chat first' },
   };
   return map[pref];
 }
@@ -129,11 +118,8 @@ export function formatEventDateTimeFull(event: Event): { el: string; en: string 
     return { el: 'Ημερομηνία προς επιβεβαίωση', en: 'Date to be confirmed' };
   }
   try {
-    const iso = `${event.date}T${event.time || '20:00'}:00`;
-    const d = parseISO(iso);
-    const elStr = format(d, "EEEE d MMMM yyyy · HH:mm", { locale: el });
-    const enStr = format(d, 'EEEE, MMMM d, yyyy · h:mm a');
-    return { el: elStr, en: enStr };
+    // The app's one short date, same as every other card.
+    return { el: formatPlanWhen(event.date, event.time, 'el'), en: formatPlanWhen(event.date, event.time, 'en') };
   } catch {
     return formatEventSchedule(event);
   }
@@ -255,7 +241,7 @@ export function buildScarcityPromos(
     const ratio = filled / target;
     if (ratio < 0.45) continue;
     const event = events.find((e) => e.id === g.eventId);
-    if (!event) continue;
+    if (!event || event.kind === 'mini_outing') continue;
     promos.push({
       id: `scarcity_${g.id}`,
       eventId: event.id,

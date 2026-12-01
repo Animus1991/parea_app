@@ -4,6 +4,10 @@ import { AlertCircle, ShieldAlert, Flag, Search, TrendingUp, Activity, Users as 
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { format, parseISO, startOfWeek } from 'date-fns';
 import { TabBar } from '../common/TabBar';
+import { AdminWallModeration } from './AdminWallModeration';
+import { AdminOutingsPanel } from './AdminOutingsPanel';
+import { AdminRetentionPanel } from './AdminRetentionPanel';
+import { outingMetrics } from '../../lib/outings';
 import { tierLabelEl, tierLabelEn } from '../../lib/trust';
 import type { AdminSafeguards } from '../../store';
 import { Button } from '../common/Button';
@@ -18,8 +22,11 @@ import { AdminBrandingPanel } from './AdminBrandingPanel';
 import { AdminSSOPanel } from './AdminSSOPanel';
 import { toast } from 'sonner';
 import { useAiAuditStore, type AiAuditStatus } from '../../store/aiAuditStore';
-import { intlLocale } from '../../lib/dateLocale';
+import { intlLocale, formatPlanWhenDay } from '../../lib/dateLocale';
 import { APP_TYPO } from '../../lib/typographyTokens';
+import { AppSelect } from '../common/AppSelect';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
+import { formatLocationArea, locationMatchesQuery } from '../../lib/eventDisplay';
 
 type AdminTab = 'overview' | 'moderation' | 'users' | 'system' | 'automation' | 'branding' | 'sso';
 
@@ -43,6 +50,8 @@ export default function AdminDashboardPageContent() {
   const setAdminSafeguard = useStore((s) => s.setAdminSafeguard);
   const [userQuery, setUserQuery] = useState('');
   const feedbackSubmitted = useStore((s) => s.feedbackSubmitted);
+  const strikes = useStore((s) => s.strikes);
+  const verifiedActive = useMemo(() => outingMetrics(groups, users, strikes).verifiedActive, [groups, users, strikes]);
   /** Φ25 — no-show rate from attendance answers in reviews (was a fixed 4.2%). */
   const noShowPct = useMemo(() => {
     const answers = Object.values(feedbackSubmitted).filter((f) => f.attendance);
@@ -76,8 +85,13 @@ export default function AdminDashboardPageContent() {
   const filteredUsers = useMemo(() => {
     const q = userQuery.trim().toLowerCase();
     if (!q) return users;
-    return users.filter((u) => u.name.toLowerCase().includes(q) || u.id.toLowerCase().includes(q) || u.city?.toLowerCase().includes(q));
-  }, [users, userQuery]);
+    return users.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.id.toLowerCase().includes(q) ||
+        locationMatchesQuery(u.city, q, language),
+    );
+  }, [language, users, userQuery]);
 
   const SAFEGUARDS: { key: keyof AdminSafeguards; title: string; desc: string }[] = [
     {
@@ -138,7 +152,7 @@ export default function AdminDashboardPageContent() {
 
   const handleApplyQuickAction = () => {
     if (!searchUser.trim()) {
-      toast.error(t('Εισάγετε email ή ID χρήστη', 'Enter a user email or ID'));
+      toast.error(t('Γράψε email ή ID χρήστη', 'Enter a user email or ID'));
       return;
     }
     logAdminAction(adminAction, searchUser.trim(), adminNote.trim() || undefined);
@@ -159,7 +173,7 @@ export default function AdminDashboardPageContent() {
           </div>
           <div>
             <h1 className={cn(APP_TYPO.pageTitle, a.isDark ? 'text-red-400' : 'text-red-700')}>
-              {t('Πίνακας Διαχείρισης', 'Admin Dashboard')}
+              {t('Πίνακας διαχείρισης', 'Admin Dashboard')}
             </h1>
             <p className={cn('mt-0.5 text-sm font-medium', a.sub)}>
               {t('Εποπτεία πλατφόρμας & μετριασμός', 'Platform oversight & moderation')}
@@ -185,8 +199,8 @@ export default function AdminDashboardPageContent() {
           { id: 'moderation', label: t('Μετριασμός', 'Moderation'), icon: Flag, count: pendingReports.length },
           { id: 'users', label: t('Χρήστες', 'Users'), icon: UsersIcon, count: suspendedUserIds.length },
           { id: 'system', label: t('Σύστημα', 'System'), icon: Settings2 },
-          { id: 'automation', label: 'Automation', icon: Wand2 },
-          { id: 'branding', label: 'Branding', icon: Palette },
+          { id: 'automation', label: t('Αυτοματισμοί', 'Automation'), icon: Wand2 },
+          { id: 'branding', label: t('Εταιρική ταυτότητα', 'Branding'), icon: Palette },
           { id: 'sso', label: 'SSO', icon: KeyRound },
         ]}
       />
@@ -200,32 +214,37 @@ export default function AdminDashboardPageContent() {
       <>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Card className={cn('p-4 border-t-4 border-t-blue-500', a.cardSurface)}>
-          <h3 className={cn('text-xs font-bold tracking-wider', a.muted)}>{t('Ενεργοί', 'Active')}</h3>
-          <p className={cn('text-sm md:text-base font-black mt-1', a.head)}>{users.length}</p>
+          {/* Φ27 — «active» counts verified people in a live group, not accounts. */}
+          <h3 className={cn('text-xs font-bold tracking-wider', a.muted)}>{t('Ενεργοί (επαληθευμένοι)', 'Active (verified)')}</h3>
+          <p className={cn('text-sm md:text-base font-bold mt-1', a.head)}>{verifiedActive}</p>
           <p className="text-xs text-green-700 dark:text-green-400 font-bold flex items-center gap-0.5">
             <TrendingUp className="w-2.5 h-2.5" />
-            {t('χρήστες', 'users')}
+            {t(`από ${users.length} λογαριασμούς`, `of ${users.length} accounts`)}
           </p>
         </Card>
         <Card className={cn('p-4 border-t-4 border-t-cyan-500', a.cardSurface)}>
           <h3 className={cn('text-xs font-bold tracking-wider', a.muted)}>{t('Αναφορές', 'Reports')}</h3>
-          <p className={cn('text-sm md:text-base font-black mt-1', a.head)}>{pendingReports.length}</p>
+          <p className={cn('text-sm md:text-base font-bold mt-1', a.head)}>{pendingReports.length}</p>
           <p className="text-xs text-amber-700 dark:text-amber-400 font-bold">{t('εκκρεμείς', 'pending')}</p>
         </Card>
         <Card className={cn('p-4 border-t-4 border-t-red-500', a.cardSurface)}>
           <h3 className={cn('text-xs font-bold tracking-wider', a.muted)}>{t('Επιλύθηκαν', 'Resolved')}</h3>
-          <p className={cn('text-sm md:text-base font-black mt-1', a.head)}>{resolvedCount}</p>
+          <p className={cn('text-sm md:text-base font-bold mt-1', a.head)}>{resolvedCount}</p>
           <p className={cn('text-xs font-medium', a.muted)}>{t('συνολικά', 'total')}</p>
         </Card>
         <Card className={cn('p-4 border-t-4 border-t-emerald-500', a.cardSurface)}>
           <h3 className={cn('text-xs font-bold tracking-wider', a.muted)}>{t('Εκδηλώσεις', 'Events')}</h3>
-          <p className={cn('text-sm md:text-base font-black mt-1', a.head)}>{events.length}</p>
+          <p className={cn('text-sm md:text-base font-bold mt-1', a.head)}>{events.length}</p>
           <p className={cn('text-xs font-medium', a.muted)}>{t('στη βάση', 'in catalog')}</p>
         </Card>
       </div>
 
+      <AdminOutingsPanel section="metrics" />
+
+      <AdminRetentionPanel />
+
       <Card className={cn('p-4', a.cardSurface)}>
-        <h3 className={cn('text-xs font-bold tracking-widest mb-3', a.head)}>{t('Υγεία Πλατφόρμας', 'Platform Health')}</h3>
+        <h3 className={cn('text-xs font-bold tracking-widest mb-3', a.head)}>{t('Υγεία πλατφόρμας', 'Platform Health')}</h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <div className="flex items-center justify-between mb-1">
@@ -261,15 +280,17 @@ export default function AdminDashboardPageContent() {
         <div className="flex items-center justify-between gap-3 mb-4">
           <h2 className={cn('text-sm font-bold', a.head)}>{t('Εκδηλώσεις & συμμετοχές ανά εβδομάδα', 'Events & participants per week')}</h2>
           <label className="sr-only" htmlFor="admin-chart-range">{t('Εύρος', 'Range')}</label>
-          <select
+          <AppSelect
             id="admin-chart-range"
+            ariaLabel={t('Εύρος', 'Range')}
             value={chartRange}
-            onChange={(e) => setChartRange(e.target.value as '8w' | 'all')}
+            onValueChange={(v) => setChartRange(v as '8w' | 'all')}
             className={cn('filter-select border outline-none', a.inputBg)}
-          >
-            <option value="8w">{t('Τελευταίες 8 εβδομάδες', 'Last 8 weeks')}</option>
-            <option value="all">{t('Όλο το διάστημα', 'All time')}</option>
-          </select>
+            options={[
+              { value: '8w', label: t('Τελευταίες 8 εβδομάδες', 'Last 8 weeks') },
+              { value: 'all', label: t('Όλο το διάστημα', 'All time') },
+            ]}
+          />
         </div>
         <div className="h-56 w-full" role="img" aria-label={t(`Γράφημα δραστηριότητας: ${activity.reduce((n, b) => n + b.events, 0)} εκδηλώσεις`, `Activity chart: ${activity.reduce((n, b) => n + b.events, 0)} events`)}>
           <ResponsiveContainer width="100%" height="100%">
@@ -300,7 +321,7 @@ export default function AdminDashboardPageContent() {
         <div className={cn('p-5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-4', a.borderB)}>
           <div>
             <h2 className={cn('text-sm font-bold', a.head)}>{t('Λογαριασμοί χρηστών', 'User accounts')}</h2>
-            <p className={cn('text-xs mt-0.5', a.muted)}>{t('Βαθμίδα εμπιστοσύνης, αξιοπιστία και πρόσβαση', 'Trust tier, reliability and access')}</p>
+            <p className={cn('text-xs mt-0.5', a.muted)}>{t('Επίπεδο επαλήθευσης, αξιοπιστία και πρόσβαση', 'Trust tier, reliability and access')}</p>
           </div>
           <div className="relative w-full sm:w-64">
             <Search className={cn('absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4', a.muted)} aria-hidden />
@@ -324,7 +345,9 @@ export default function AdminDashboardPageContent() {
               return (
                 <li key={u.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <img src={u.photoUrl || `https://i.pravatar.cc/80?u=${u.id}`} alt="" referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-cover shrink-0" />
+                    <span className={cn('w-10 h-10 rounded-full overflow-hidden shrink-0 flex items-center justify-center text-xs font-bold', a.isDark ? 'bg-gray-700 text-gray-200' : 'bg-gray-100 text-gray-700')}>
+                      <PhotoOrInitials src={u.photoUrl} name={u.name} />
+                    </span>
                     <div className="min-w-0">
                       <p className={cn('font-bold text-sm flex items-center gap-2 flex-wrap', a.head)}>
                         {u.name}
@@ -334,7 +357,7 @@ export default function AdminDashboardPageContent() {
                         {u.idVerified && <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" aria-label={t('Επαληθευμένη ταυτότητα', 'ID verified')} />}
                       </p>
                       <p className={cn('text-xs mt-0.5', a.muted)}>
-                        {u.city} · {t(tierLabelEl(u.trustTier), tierLabelEn(u.trustTier))} · {t('Αξιοπιστία', 'Reliability')} {u.reliabilityScore}%
+                        {formatLocationArea(u.city, language)} · {t(tierLabelEl(u.trustTier), tierLabelEn(u.trustTier))} · {t('Αξιοπιστία', 'Reliability')} {u.reliabilityScore}%
                       </p>
                     </div>
                   </div>
@@ -447,9 +470,11 @@ export default function AdminDashboardPageContent() {
 
       {adminTab === 'moderation' && (
       <>
+      <AdminOutingsPanel section="appeals" />
+      <AdminWallModeration />
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
         <div className="md:col-span-7 space-y-4">
-          <h2 className={cn('card-heading-lg font-bold tracking-wide', a.head)}>{t('Πρόσφατες Αναφορές', 'Recent Reports')}</h2>
+          <h2 className={cn('card-heading-lg font-bold tracking-wide', a.head)}>{t('Πρόσφατες αναφορές', 'Recent Reports')}</h2>
           {displayReports.length === 0 ? (
             <Card className={cn('p-4 text-center', a.cardSurface)}>
               <p className={cn('card-copy font-medium', a.muted)}>
@@ -470,7 +495,7 @@ export default function AdminDashboardPageContent() {
                         {report.description || t('Χωρίς περιγραφή', 'No description')}
                       </p>
                       <p className={cn('text-xs mt-1', a.muted)}>
-                        {report.severity} • {new Date(report.createdAt).toLocaleDateString(intlLocale(language))}
+                        {report.severity} • {formatPlanWhenDay(report.createdAt, language)}
                       </p>
                     </div>
                   </div>
@@ -521,10 +546,10 @@ export default function AdminDashboardPageContent() {
           <div className="sticky top-24">
             <h2 className={cn('text-sm font-bold tracking-wide mb-4 flex items-center gap-2', a.head)}>
               <Flag className="h-4 w-4 text-gray-400" />
-              {t('Γρήγορη Ενέργεια', 'Quick Action')}
+              {t('Γρήγορη ενέργεια', 'Quick Action')}
             </h2>
             <Card className={cn('p-5', a.isDark ? 'bg-white/5 border-white/10' : 'bg-gray-50 border-gray-200')}>
-              <p className={cn('text-xs font-bold tracking-wide mb-4', a.muted)}>{t('Αναζήτηση Χρήστη', 'Search User')}</p>
+              <p className={cn('text-xs font-bold tracking-wide mb-4', a.muted)}>{t('Αναζήτηση χρήστη', 'Search User')}</p>
               <div className="space-y-4">
                 <div>
                   <label className={cn('text-xs font-bold mb-1.5 block', a.head)}>{t('Email ή ID', 'Email or ID')}</label>
@@ -541,16 +566,18 @@ export default function AdminDashboardPageContent() {
                 </div>
                 <div>
                   <label className={cn('text-xs font-bold mb-1.5 block', a.head)}>{t('Ενέργεια', 'Action')}</label>
-                  <select aria-label={t("Ενέργεια διαχείρισης", "Moderation action")}
+                  <AppSelect
+                    ariaLabel={t("Ενέργεια διαχείρισης", "Moderation action")}
                     value={adminAction}
-                    onChange={(e) => setAdminAction(e.target.value)}
-                    className={cn('filter-select w-full border focus:ring-2 focus:ring-cyan-600 focus:outline-none', a.inputBg)}
-                  >
-                    <option value="warning">{t('Προειδοποίηση', 'Warning')}</option>
-                    <option value="suspend_7d">{t('Αναστολή 7 ημέρες', 'Suspend 7 days')}</option>
-                    <option value="ban">{t('Μόνιμος αποκλεισμός', 'Permanent ban')}</option>
-                    <option value="reset_reliability">{t('Επαναφορά αξιοπιστίας', 'Reset reliability')}</option>
-                  </select>
+                    onValueChange={setAdminAction}
+                    className={cn('filter-select w-full border', a.inputBg)}
+                    options={[
+                      { value: 'warning', label: t('Προειδοποίηση', 'Warning') },
+                      { value: 'suspend_7d', label: t('Αναστολή 7 ημέρες', 'Suspend 7 days') },
+                      { value: 'ban', label: t('Μόνιμος αποκλεισμός', 'Permanent ban') },
+                      { value: 'reset_reliability', label: t('Επαναφορά αξιοπιστίας', 'Reset reliability') },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className={cn('text-xs font-bold mb-1.5 block', a.head)}>{t('Σημείωση', 'Note')}</label>

@@ -24,26 +24,26 @@ export function GroupChatLeaveModal({
           <ArrowLeft className="w-6 h-6" />
         </div>
         <p className="text-xs font-medium leading-relaxed text-ink-muted mb-4">
-          {t('Είστε σίγουροι ότι θέλετε να αποχωρήσετε από', 'Are you sure you want to leave')}{' '}
+          {t('Θέλεις σίγουρα να αποχωρήσεις από', 'Are you sure you want to leave')}{' '}
           <span className="font-bold text-ink">{eventTitle}</span>?{' '}
           {t(
-            'Μπορεί να μην μπορέσετε να ξαναμπείτε εάν η ομάδα γεμίσει.',
+            'Μπορεί να μην μπορέσεις να ξαναμπείς αν η ομάδα γεμίσει.',
             'You might not be able to rejoin if the group is full.',
           )}
         </p>
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           <button
             type="button"
             data-autofocus
             onClick={onConfirm}
-            className="w-full px-4 py-3 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-2xl transition-all duration-200 shadow-soft active:scale-[0.98]"
+            className="w-full px-4 py-2 min-h-9 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-full transition-all duration-200 shadow-soft active:scale-[0.98]"
           >
-            {t('Ναι, Αποχώρηση', 'Yes, Leave Group')}
+            {t('Ναι, αποχώρηση', 'Yes, Leave Group')}
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="w-full px-4 py-3 text-xs font-bold text-ink bg-surface hover:bg-surface-raised rounded-2xl transition-all duration-200 border border-border active:scale-[0.98]"
+            className="w-full px-4 py-2 min-h-9 text-xs font-bold text-ink bg-surface hover:bg-surface-raised rounded-full transition-all duration-200 border border-border active:scale-[0.98]"
           >
             {t('Ακύρωση', 'Cancel')}
           </button>

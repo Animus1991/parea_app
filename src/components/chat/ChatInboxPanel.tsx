@@ -1,13 +1,18 @@
-import { useMemo } from 'react';
+import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Users, User, Megaphone, LifeBuoy, GitMerge, Lock, MessageCircle } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
 import { EmptyState } from '../common/EmptyState';
+import { ChatStoriesStrip } from './ChatStoriesStrip';
 import { useChatStore } from '../../store/chatStore';
+import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
 import { useStore } from '../../store';
 import { canOpenConversation } from '../../lib/chatPermissions';
 import type { Conversation, ConversationType } from '../../types/chat';
 import { cn } from '../../lib/utils';
+import { CHAT_TYPO } from '../../lib/typographyTokens';
+import { useSwipeDownDismiss } from '../../hooks/useSwipeDownDismiss';
+import { useInboxConversations } from '../../hooks/useInboxConversations';
 
 const TYPE_ICON: Record<ConversationType, typeof Users> = {
   event_group: Users,
@@ -31,12 +36,12 @@ function sectionFor(c: Conversation): 'active' | 'pending' | 'groups' | 'connect
 export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const allConversations = useChatStore((s) => s.conversations);
-  const conversations = useMemo(
-    () => allConversations.filter((c) => c.status !== 'archived'),
-    [allConversations],
-  );
-  const openConversation = useChatStore((s) => s.openConversation);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const dismissRef = useRef<HTMLDivElement>(null);
+  useSwipeDownDismiss(dismissRef, panelRef, onClose);
+  const conversations = useInboxConversations();
+  const ensureEventGroupConversation = useChatStore((s) => s.ensureEventGroupConversation);
+  const openConversation = useFittedOpenConversation();
   const viewer = useStore((s) => s.currentUser);
   const groups = useStore((s) => s.groups);
   const companyJoinRequests = useStore((s) => s.companyJoinRequests);
@@ -45,37 +50,45 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
     { key: 'active', title: t('Ενεργά σχέδια', 'Active plans') },
     { key: 'pending', title: t('Αιτήματα', 'Pending requests') },
     { key: 'groups', title: t('Ομάδες', 'Groups') },
-    { key: 'connections', title: t('Συνδέσεις', 'Connections') },
+    { key: 'connections', title: t('Nakamas', 'Nakamas') },
     { key: 'organizer', title: t('Διοργανωτής', 'Organizer') },
     { key: 'support', title: t('Υποστήριξη', 'Support') },
   ] as const;
 
   return (
     <div
+      ref={panelRef}
       className={cn(
-        'fixed z-sheet flex flex-col border shadow-soft-lg overflow-hidden copilot-shift',
+        'chat-inbox-phone fixed z-modal-high flex flex-col border shadow-soft-lg overflow-hidden copilot-shift',
         'bg-surface border-border text-ink',
-        'inset-x-0 bottom-0 top-auto max-h-[85vh] rounded-t-2xl',
-        'md:inset-auto md:bottom-20 md:right-6 md:w-[360px] md:max-h-[min(520px,70vh)] md:rounded-2xl',
+        'inset-x-0 rounded-t-3xl',
+        'md:left-auto md:right-6 md:w-[360px] md:rounded-3xl',
       )}
       role="dialog"
       aria-label={t('Nakamas Chat', 'Nakamas Chat')}
     >
-      <header className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
-        <div>
-          <h2 className="text-sm md:text-base font-bold">{t('Nakamas Chat', 'Nakamas Chat')}</h2>
-          <p className="text-xs text-ink-muted">
-            {t('Μόνο μετά από αποδοχή αιτήματος ή ομάδας', 'Only after request or group acceptance')}
-          </p>
-        </div>
-        <button type="button" onClick={onClose} className="p-2 rounded-lg hover:bg-ink/10" aria-label={t('Κλείσιμο', 'Close')}>
-          <X className="w-5 h-5" />
-        </button>
-      </header>
-      <div className="flex-1 overflow-y-auto p-2 space-y-4">
+      <div ref={dismissRef} data-chat-inbox-dismiss="" className="shrink-0 touch-none">
+        <div
+          className="mx-auto mt-2 mb-1 h-1 w-10 rounded-full bg-border-strong"
+          aria-hidden
+        />
+        <header className="flex items-center justify-between px-4 pb-3 pt-1 border-b border-border">
+          <div>
+            <h2 className="text-sm md:text-base font-bold">{t('Nakamas Chat', 'Nakamas Chat')}</h2>
+            <p className="sr-only">{t('Σύρε κάτω για κλείσιμο', 'Swipe down to close')}</p>
+          </div>
+          <button type="button" onClick={onClose} className="p-2 rounded-full hover:bg-ink/10" aria-label={t('Κλείσιμο', 'Close')}>
+            <X className="w-5 h-5" />
+          </button>
+        </header>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto pb-[env(safe-area-inset-bottom,0px)]">
+      <ChatStoriesStrip compact />
+      <div className="p-2 space-y-4">
         {conversations.length === 0 && (
           <EmptyState
             icon={MessageCircle}
+            character="crew"
             title={t('Καμία συνομιλία ακόμα', 'No conversations yet')}
             description={t('Οι συνομιλίες ξεκλειδώνουν μετά από αποδοχή αιτήματος ή ομάδας.', 'Conversations unlock after a request or group is accepted.')}
             className="m-2 border-0 bg-transparent"
@@ -96,7 +109,7 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
           if (!items.length) return null;
           return (
             <section key={sec.key}>
-              <p className="text-xs font-bold uppercase tracking-wider text-brand/80 px-2 mb-1.5">{sec.title}</p>
+              <p className="text-xs font-bold tracking-wider text-brand/80 px-2 mb-1.5">{sec.title}</p>
               <ul className="space-y-1">
                 {items.map((c) => {
                   const Icon = TYPE_ICON[c.type];
@@ -105,8 +118,14 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
                     <li key={c.id}>
                       <button
                         type="button"
-                        onClick={() => openConversation(c.id)}
-                        className="w-full text-left rounded-xl px-3 py-2.5 hover:bg-ink/5 flex gap-3 items-start"
+                        onClick={() => {
+                          const group = c.groupId ? groups.find((g) => g.id === c.groupId) : undefined;
+                          const id = group && c.type === 'event_group'
+                            ? ensureEventGroupConversation({ groupId: group.id, eventId: group.eventId, title: c.title, participantUserIds: group.members, meetingPoint: group.meetingPoint })
+                            : c.id;
+                          openConversation(id);
+                        }}
+                        className="w-full text-left rounded-2xl px-3 py-2.5 hover:bg-ink/5 flex gap-3 items-start"
                       >
                         <Icon className="w-4 h-4 text-brand shrink-0 mt-0.5" />
                         <div className="min-w-0 flex-1">
@@ -115,7 +134,7 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
                             {t(c.lastMessagePreview.el, c.lastMessagePreview.en)}
                           </p>
                           {!perm.canSend && perm.reasonIfLocked && (
-                            <p className="text-xs text-amber-400/90 mt-0.5">
+                            <p className={cn('text-xs mt-0.5', CHAT_TYPO.lockHint)}>
                               {t(perm.reasonIfLocked.el, perm.reasonIfLocked.en)}
                             </p>
                           )}
@@ -134,9 +153,7 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
           );
         })}
       </div>
-      <footer className="px-4 py-2 border-t border-border text-xs text-ink-muted text-center shrink-0">
-        {t('Προσωρινά event chats · σχεδιασμένα με privacy controls', 'Temporary event chats · designed with privacy controls')}
-      </footer>
+      </div>
     </div>
   );
 }

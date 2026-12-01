@@ -22,20 +22,23 @@ import {
   Command,
   ArrowRight,
   Bot,
-  Sparkles,
+  Compass,
+  Newspaper,
   Wallet,
   HelpCircle,
   Shield,
   TrendingUp,
 } from 'lucide-react';
-import { openCopilot } from '../../ai/copilot';
+import { openCopilot } from '../../ai/launcher';
 import { APP_ROUTES } from '../../ai/routes';
 import { cn } from '../../lib/utils';
 import { useLanguage } from '../../lib/i18n';
 import { trackEvent } from '../../lib/analytics';
 import { useStore } from '../../store';
+import { useChatStore } from '../../store/chatStore';
+import { profilePathFor } from '../../lib/profileLinks';
 import { useOverlayBehavior } from '../../hooks/useOverlayBehavior';
-import { isPlatformAdmin } from '../../lib/roles';
+import { isOrganizerUser, isPlatformAdmin } from '../../lib/roles';
 
 type PaletteMode = 'mixed' | 'pages' | 'actions';
 
@@ -78,11 +81,59 @@ export function CommandPalette() {
   useOverlayBehavior(open, closePalette, panelRef);
 
   const isAdmin = isPlatformAdmin(currentUser);
+  const isOrganizer = isOrganizerUser(currentUser);
   const { mode, q } = detectMode(query);
+
+  const events = useStore((s) => s.events);
+  const users = useStore((s) => s.users);
+  const conversations = useChatStore((s) => s.conversations);
+
+  /** Unified data search: events, people and conversations beside pages. */
+  const dataItems: CommandItem[] = useMemo(() => {
+    const items: CommandItem[] = [];
+    for (const e of events.slice(0, 40)) {
+      items.push({
+        id: `ev-${e.id}`,
+        labelEl: e.title,
+        labelEn: e.title,
+        icon: Calendar,
+        path: `/events/${e.id}`,
+        sectionEl: 'Εκδηλώσεις',
+        sectionEn: 'Events',
+        keywords: [e.category ?? '', e.locationArea ?? ''],
+        kind: 'page',
+      });
+    }
+    for (const u of users.slice(0, 30)) {
+      items.push({
+        id: `user-${u.id}`,
+        labelEl: u.name,
+        labelEn: u.name,
+        icon: User,
+        path: profilePathFor(u),
+        sectionEl: 'Άτομα',
+        sectionEn: 'People',
+        kind: 'page',
+      });
+    }
+    for (const c of conversations.slice(0, 30)) {
+      items.push({
+        id: `conv-${c.id}`,
+        labelEl: c.title,
+        labelEn: c.title,
+        icon: MessageSquare,
+        path: `/chat/${c.groupId}`,
+        sectionEl: 'Συνομιλίες',
+        sectionEn: 'Conversations',
+        kind: 'page',
+      });
+    }
+    return items;
+  }, [events, users, conversations]);
 
   const pageItems: CommandItem[] = useMemo(
     () =>
-      APP_ROUTES.filter((r) => !r.adminOnly || isAdmin).map((r) => {
+      APP_ROUTES.filter((r) => (!r.adminOnly || isAdmin) && (!r.organizerOnly || isOrganizer)).map((r) => {
         const iconMap: Record<string, React.ElementType> = {
           home: Home,
           categories: Grid,
@@ -122,7 +173,7 @@ export function CommandPalette() {
           kind: 'page' as const,
         };
       }),
-    [isAdmin],
+    [isAdmin, isOrganizer],
   );
 
   const actionItems: CommandItem[] = useMemo(
@@ -131,7 +182,7 @@ export function CommandPalette() {
         id: 'act-whats-new',
         labelEl: 'Τι νέο υπάρχει;',
         labelEn: "What's new?",
-        icon: Sparkles,
+        icon: Newspaper,
         promptEl: 'Τι νέο υπάρχει;',
         promptEn: "What's new?",
         sectionEl: 'Ενέργειες AI',
@@ -143,7 +194,7 @@ export function CommandPalette() {
         id: 'act-recommend',
         labelEl: 'Πρότεινέ μου κάτι',
         labelEn: 'Recommend something',
-        icon: Sparkles,
+        icon: Compass,
         promptEl: 'Πρότεινέ μου κάτι για μένα',
         promptEn: 'Recommend something for me',
         sectionEl: 'Ενέργειες AI',
@@ -243,14 +294,15 @@ export function CommandPalette() {
   const visible = useMemo(() => {
     if (!q) return pool;
     const needle = q.toLowerCase();
-    return pool.filter(
+    const matched = (mode === 'mixed' ? [...pool, ...dataItems] : pool).filter(
       (c) =>
         c.labelEl.toLowerCase().includes(needle) ||
         c.labelEn.toLowerCase().includes(needle) ||
         c.keywords?.some((k) => k.includes(needle)) ||
         (c.path && c.path.includes(needle)),
     );
-  }, [pool, q]);
+    return matched.slice(0, 24);
+  }, [pool, dataItems, q, mode]);
 
   const runItem = useCallback(
     (item: CommandItem) => {
@@ -378,7 +430,7 @@ export function CommandPalette() {
               ) : (
                 Array.from(sections.entries()).map(([section, items]) => (
                   <div key={section} className="mb-2">
-                    <p className="px-2 py-1.5 text-2xs font-bold uppercase tracking-wider text-gray-400">
+                    <p className="px-2 py-1.5 text-2xs font-bold tracking-wider text-gray-400">
                       {section}
                     </p>
                     {items.map((item) => {

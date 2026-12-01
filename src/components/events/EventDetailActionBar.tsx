@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Calendar, Bookmark, QrCode, Share, Download, ChevronDown } from 'lucide-react';
+import { Calendar, Bookmark, QrCode, Share, Download, ChevronDown, Newspaper } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import type { EventCalendarAvailability } from '../../lib/eventCalendarExport';
@@ -62,6 +62,8 @@ export interface EventDetailActionBarProps {
   onSave: () => void;
   onQr: () => void;
   onShare: () => void;
+  /** «Στον τοίχο μου» — opens the wall composer with this event attached. */
+  onShareToWall?: () => void;
   isCopied: boolean;
   onAddToGoogleCalendar: () => void;
   onDownloadIcs: () => void;
@@ -75,6 +77,7 @@ export function EventDetailActionBar({
   onSave,
   onQr,
   onShare,
+  onShareToWall,
   isCopied,
   onAddToGoogleCalendar,
   onDownloadIcs,
@@ -93,9 +96,10 @@ export function EventDetailActionBar({
   return (
     <div className={cn('flex flex-col items-end gap-1', className)}>
     <div className="flex gap-2 flex-wrap justify-end">
-      <button type="button" onClick={onSave} className={cn(btn, isSaved ? a.saved : a.neutral)}>
+      {/* Phones save from the sticky bar at the bottom; one Save per screen. */}
+      <button type="button" onClick={onSave} className={cn(btn, 'hidden md:flex', isSaved ? a.saved : a.neutral)}>
         <Bookmark className={cn('h-3.5 w-3.5', isSaved && 'fill-current')} />
-        {isSaved ? t('Αποθηκεύτηκε', 'Saved') : t('Αποθήκευση Εκδήλωσης', 'Save Event')}
+        {isSaved ? t('Αποθηκεύτηκε', 'Saved') : t('Αποθήκευση', 'Save')}
       </button>
       <ActionMenu
         triggerClassName={cn(btn, a.action)}
@@ -113,6 +117,12 @@ export function EventDetailActionBar({
               <QrCode className="h-3.5 w-3.5" aria-hidden />
               {t('Κωδικός QR', 'QR Code')}
             </button>
+            {onShareToWall && (
+              <button type="button" role="menuitem" className={item} onClick={() => { close(); onShareToWall(); }}>
+                <Newspaper className="h-3.5 w-3.5" aria-hidden />
+                {t('Στον τοίχο μου', 'On my wall')}
+              </button>
+            )}
           </>
         )}
       </ActionMenu>
@@ -137,7 +147,7 @@ export function EventDetailActionBar({
       </ActionMenu>
     </div>
     {!calendarOk && calendarAvailability && (
-      <p className="text-2xs font-medium text-gray-500 text-right max-w-xs">
+      <p className="text-xs font-medium text-gray-500 text-right max-w-xs">
         {t(calendarAvailability.reasonEl, calendarAvailability.reasonEn)}
       </p>
     )}

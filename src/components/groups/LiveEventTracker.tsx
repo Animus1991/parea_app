@@ -11,19 +11,14 @@ import {
   Users,
   ShieldCheck,
   WifiOff,
-  AlertTriangle,
+  ShieldAlert,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "../common/Button";
+import { applyBundledLeafletPins } from '../../lib/leafletDefaultIcon';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
 
-delete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png",
-  iconUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png",
-  shadowUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png",
-});
+applyBundledLeafletPins();
 
 // A custom map view controller to focus bounds
 function MapBoundsController({
@@ -157,13 +152,13 @@ export function LiveEventTracker({ groupId }: { groupId: string }) {
         <div>
           <h3 className="font-bold text-ink flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            {t("Nakama Safety Shield", "Nakama Safety Shield")}
+            {t("Χάρτης ομάδας", "Group map")}
           </h3>
           <p className="text-xs text-gray-500 mt-1 flex items-center gap-1.5">
             <Navigation className="w-3.5 h-3.5 text-emerald-600" />
             {t(
-              "Οπτική επαφή με την ομάδα για ασφάλεια.",
-              "Visual contact with the group for safety.",
+              "Δες πού είναι η παρέα για να συναντηθείτε εύκολα.",
+              "See where the group is so you can meet up easily.",
             )}
           </p>
         </div>
@@ -172,7 +167,25 @@ export function LiveEventTracker({ groupId }: { groupId: string }) {
           <Button
             size="sm"
             variant={isTrackingActive ? "outline" : "primary"}
-            onClick={() => toggleLiveTracking(groupId, !isTrackingActive)}
+            onClick={() => {
+              const next = !isTrackingActive;
+              toggleLiveTracking(groupId, next);
+              toast.success(
+                next
+                  ? t("Ο χάρτης της ομάδας είναι ενεργός.", "The group map is on.")
+                  : t("Ο χάρτης της ομάδας έκλεισε.", "The group map is off."),
+                next
+                  ? {
+                      action: {
+                        label: t('Χάρτης ομάδας', 'Group map'),
+                        onClick: () => {
+                          /* already on the map surface */
+                        },
+                      },
+                    }
+                  : undefined,
+              );
+            }}
             className={
               isTrackingActive
                 ? "text-red-600 border-red-200 hover:bg-red-50"
@@ -197,10 +210,10 @@ export function LiveEventTracker({ groupId }: { groupId: string }) {
       <div className="flex-1 relative bg-gray-100">
         {isHost && activeLocations.some((l) => l.isOutOfBounds) && (
           <div className="absolute top-4 left-4 right-4 z-[1000] bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-xl shadow-soft-lg flex items-start gap-3 pointer-events-auto">
-            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+            <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
             <div>
               <p className="text-sm font-bold m-0">
-                {t("Ειδοποίηση Ασφαλείας", "Safety Alert")}
+                {t("Κάποιος απομακρύνθηκε", "Someone is farther away")}
               </p>
               <p className="text-xs mt-1 text-amber-700 leading-relaxed">
                 {t(
@@ -225,11 +238,11 @@ export function LiveEventTracker({ groupId }: { groupId: string }) {
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-4 bg-white/80 backdrop-blur-sm z-10">
             <Users className="w-12 h-12 text-indigo-200 mb-4" />
             <h4 className="font-bold text-ink mb-2">
-              {t("Συνδεθείτε στον Χάρτη", "Join the Map")}
+              {t("Συνδέσου στον χάρτη", "Join the Map")}
             </h4>
             <p className="text-xs text-gray-500 mb-4 max-w-[250px]">
               {t(
-                "Κοινοποιήστε την τοποθεσία σας προσωρινά σε αυτήν την ομάδα με δική σας επιλογή, για εύκολη συνάντηση.",
+                "Κοινοποίησε την τοποθεσία σου προσωρινά σε αυτήν την ομάδα, με δική σου επιλογή, για εύκολη συνάντηση.",
                 "Temporarily share your location with this group, at your choice, to easily meet up.",
               )}
             </p>
@@ -238,14 +251,14 @@ export function LiveEventTracker({ groupId }: { groupId: string }) {
                 onClick={() => setIsSharing(true)}
                 className="w-full text-xs"
               >
-                {t("Κοινοποίηση (30 Λεπτά)", "Share (30 Mins)")}
+                {t("Κοινοποίηση (30 λεπτά)", "Share (30 Mins)")}
               </Button>
               <Button
                 onClick={() => setIsSharing(true)}
                 variant="outline"
                 className="w-full text-xs"
               >
-                {t("Κοινοποίηση μέχρι το τέλος", "Share until event ends")}
+                {t("Κοινοποίηση όσο διαρκεί η έξοδος", "Share while the outing is active")}
               </Button>
             </div>
           </div>
@@ -272,11 +285,9 @@ export function LiveEventTracker({ groupId }: { groupId: string }) {
                   <div className="flex items-center gap-2 min-w-[120px]">
                     <div className="w-8 h-8 rounded-full overflow-hidden bg-indigo-100 shrink-0">
                       {loc.photoUrl ? (
-                        <img
-                          src={loc.photoUrl}
-                          alt={loc.name}
-                          className="w-full h-full object-cover"
-                        />
+                        <span className="flex h-full w-full items-center justify-center text-xs font-bold">
+                          <PhotoOrInitials src={loc.photoUrl} name={loc.name} imgClassName="w-full h-full object-cover" />
+                        </span>
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-indigo-600 font-bold text-xs">
                           {loc.name.substring(0, 2)}
@@ -292,10 +303,10 @@ export function LiveEventTracker({ groupId }: { groupId: string }) {
                           className={`w-1.5 h-1.5 rounded-full ${loc.sos ? "bg-red-500" : loc.isOutOfBounds ? "bg-amber-500" : "bg-emerald-500"} animate-pulse`}
                         ></span>
                         {loc.sos
-                          ? t("SOS / HELP", "SOS / HELP")
+                          ? t("Χρειάζεται βοήθεια", "Needs help")
                           : loc.isOutOfBounds
-                            ? t("ΕΚΤΟΣ ΟΡΙΩΝ", "OUT OF BOUNDS")
-                            : "Live"}
+                            ? t("Εκτός ορίων", "Out Of Bounds")
+                            : t('Κοινοποίηση', 'Sharing')}
                       </p>
                     </div>
                   </div>
@@ -323,10 +334,10 @@ export function LiveEventTracker({ groupId }: { groupId: string }) {
                   className={`border-red-200 transition-colors ${sosActive ? "bg-red-600 text-white hover:bg-red-700" : "bg-red-50 text-red-600 hover:bg-red-100"}`}
                   onClick={() => setSosActive(!sosActive)}
                 >
-                  <AlertTriangle className="w-4 h-4 mr-1" />
+                  <ShieldAlert className="w-4 h-4 mr-1" />
                   {sosActive
-                    ? t("Λήξη SOS", "End SOS")
-                    : t("SOS / Χάθηκα", "SOS / Lost")}
+                    ? t("Είμαι εντάξει", "I'm okay")
+                    : t("Χάθηκα", "I'm lost")}
                 </Button>
               )}
               {!isHost && isSharing && (
@@ -336,7 +347,7 @@ export function LiveEventTracker({ groupId }: { groupId: string }) {
                   className="bg-white text-gray-600 hover:bg-gray-50 border-gray-200"
                   onClick={() => setIsSharing(false)}
                 >
-                  {t("Διακοπή Radar", "Stop Radar")}
+                  {t("Διακοπή κοινοποίησης", "Stop sharing")}
                 </Button>
               )}
               {isHost && !isSharing && (

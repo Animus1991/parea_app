@@ -26,7 +26,8 @@ import {
   isSameMonth,
 } from "date-fns";
 import { el as elLocale, enUS } from "date-fns/locale";
-import { pressable } from "../../lib/a11y";
+import { pressable, redundantClick } from "../../lib/a11y";
+import { countNoun } from "../../lib/plural";
 import { motion, AnimatePresence } from "motion/react";
 import { useStore } from "../../store";
 import { useLanguage } from "../../lib/i18n";
@@ -37,14 +38,17 @@ import { EmptyState } from "../common/EmptyState";
 import { EventCardSkeleton } from "../common/Skeleton";
 import { ResourceStateGate } from "../common/ResourceStateGate";
 import { cn } from "../../lib/utils";
+import { CALENDAR_TYPO } from "../../lib/typographyTokens";
 import { useCalendarDayInteraction } from "../../hooks/useCalendarDayInteraction";
 import { sortEventsForStories } from "../../lib/storyEventOrdering";
 import { downloadCalendarIcs } from "../../lib/calendarIcs";
 import { StoryViewer } from "../home/StoryViewer";
 import { CalendarHourlySchedule } from "./CalendarHourlySchedule";
 import type { Event } from "../../types";
-import { CopilotInlinePrompt } from "../copilot/CopilotInlinePrompt";
 import { usePublishPageSnapshot } from "../../hooks/usePublishPageSnapshot";
+import { formatLocationArea } from '../../lib/eventDisplay';
+import { formatPlanWhenDay } from '../../lib/dateLocale';
+import { EventCoverImg } from '../common/EventCoverImg';
 
 export default function MyCalendarPageContent() {
   const navigate = useNavigate();
@@ -52,6 +56,7 @@ export default function MyCalendarPageContent() {
   const dateLocale = language === "el" ? elLocale : enUS;
   const p = usePageContrast();
   const [currentDate, setCurrentDate] = useState(new Date());
+  const [selectedDay, setSelectedDay] = useState(new Date());
   const [view, setView] = useState<"week" | "month">("week");
   const [dayStoryEvents, setDayStoryEvents] = useState<Event[] | null>(null);
   const [dayStoryDay, setDayStoryDay] = useState<Date | null>(null);
@@ -63,6 +68,7 @@ export default function MyCalendarPageContent() {
 
   const { handleCellClick } = useCalendarDayInteraction(
     (day, dayEvents) => {
+      setSelectedDay(day);
       const list = dayEvents as typeof upcomingEvents;
       if (list.length > 0) {
         setDayStoryDay(day);
@@ -105,13 +111,23 @@ export default function MyCalendarPageContent() {
     const dayEvents = upcomingEvents.filter((e) =>
       isSameDay(e.parsedDate, day),
     );
+    // Photos sit behind the number only from md up; on phones a busy day is a pale tint in
+    // light themes, so the number turns dark there.
+    const dayNumberTone = isToday(day)
+      ? "text-white drop-shadow-soft-md"
+      : dayEvents.length === 0
+        ? p.head
+        : p.isDark
+          ? "text-white drop-shadow-soft-md"
+          : "text-cyan-900 md:text-white md:drop-shadow-soft-md";
     return (
       <div
         key={day.toISOString()}
-        {...(isCurrentPeriod ? pressable<HTMLDivElement>(() => handleCellClick(day, dayEvents)) : {})}
-        aria-label={`${format(day, "EEEE d MMMM", { locale: dateLocale })}${dayEvents.length ? ` · ${dayEvents.length} ${t("εκδηλώσεις", "events")}` : ""}`}
+        // The whole cell is a mouse/touch shortcut; keyboards and screen readers use the
+        // day number button below, so the daily-schedule button is not nested in another.
+        {...(isCurrentPeriod ? redundantClick<HTMLDivElement>(() => handleCellClick(day, dayEvents)) : {})}
         className={cn(
-          "relative min-h-[140px] md:min-h-0 md:aspect-[3/4] lg:aspect-square flex flex-col items-center justify-center rounded-xl md:rounded-2xl cursor-pointer transition-all border overflow-hidden",
+          "cal-cell relative min-h-[140px] md:min-h-0 md:aspect-[3/4] lg:aspect-square flex flex-col items-center justify-center rounded-xl md:rounded-2xl cursor-pointer transition-all border overflow-hidden",
           isToday(day)
             ? p.isAB
               ? "bg-[hsl(220_16%_22%)] text-white border-[hsl(220_13%_30%)] shadow-soft"
@@ -134,7 +150,7 @@ export default function MyCalendarPageContent() {
               setHourlyViewDay(day);
             }}
             className={cn(
-              "absolute top-1.5 right-1.5 z-20 p-1 rounded-lg min-h-8 min-w-8 flex items-center justify-center",
+              "absolute top-1.5 right-1.5 z-20 p-1 rounded-lg min-h-8 min-w-8 md:min-h-6 md:min-w-6 flex items-center justify-center",
               "focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500",
               "bg-black/40 hover:bg-black/55 text-white",
             )}
@@ -155,12 +171,12 @@ export default function MyCalendarPageContent() {
                 }}
               >
                 <div className="absolute inset-0 bg-black/30" />
-                <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/80 to-transparent">
+                <div className="cal-cell-text absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/80 to-transparent">
                   <p className="text-xs text-white truncate font-bold">
                     {dayEvents[0].title}
                   </p>
                   <p className="text-xs text-white/80 truncate">
-                    {dayEvents[0].time} • {dayEvents[0].locationArea}
+                    {dayEvents[0].time} · {formatLocationArea(dayEvents[0].locationArea, language)}
                   </p>
                 </div>
               </div>
@@ -177,7 +193,7 @@ export default function MyCalendarPageContent() {
                   }}
                 >
                   <div className="absolute inset-0 bg-black/40" />
-                  <div className="absolute top-1 right-1 max-w-[60%] text-right">
+                  <div className="cal-cell-text absolute top-1 right-1 max-w-[60%] text-right">
                     <p className="text-xs text-white truncate font-bold">
                       {dayEvents[0].title}
                     </p>
@@ -196,7 +212,7 @@ export default function MyCalendarPageContent() {
                   }}
                 >
                   <div className="absolute inset-0 bg-black/40" />
-                  <div className="absolute bottom-1 left-1 max-w-[60%] text-left">
+                  <div className="cal-cell-text absolute bottom-1 left-1 max-w-[60%] text-left">
                     <p className="text-xs text-white truncate font-bold">
                       {dayEvents[1].title}
                     </p>
@@ -224,7 +240,7 @@ export default function MyCalendarPageContent() {
                   >
                     <div className="absolute inset-0 bg-black/40" />
                     <div
-                      className="absolute inset-x-0 bottom-0 px-1 py-0.5"
+                      className="cal-cell-text absolute inset-x-0 bottom-0 px-1 py-0.5"
                       style={{
                         background:
                           "linear-gradient(transparent, rgba(0,0,0,0.8))",
@@ -252,7 +268,7 @@ export default function MyCalendarPageContent() {
                   >
                     <div className="absolute inset-0 bg-black/40" />
                     <div
-                      className="absolute inset-x-0 bottom-0 px-1 py-0.5"
+                      className="cal-cell-text absolute inset-x-0 bottom-0 px-1 py-0.5"
                       style={{
                         background: "linear-gradient(transparent, rgba(0,0,0,0.8))",
                       }}
@@ -282,7 +298,7 @@ export default function MyCalendarPageContent() {
                     }}
                   >
                     <div className="absolute inset-0 bg-black/40" />
-                    <div className="absolute inset-x-0 bottom-0 px-1 py-px" style={{ background: "linear-gradient(transparent, rgba(0,0,0,0.8))" }}>
+                    <div className="cal-cell-text absolute inset-x-0 bottom-0 px-1 py-px" style={{ background: "linear-gradient(transparent, rgba(0,0,0,0.8))" }}>
                       <p className="text-xs text-white truncate font-bold leading-tight">
                         {ev.title}
                       </p>
@@ -299,16 +315,33 @@ export default function MyCalendarPageContent() {
           </div>
         )}
 
-        <span
-          className={cn(
-            "relative z-10 text-sm md:text-base font-black",
-            isToday(day) || dayEvents.length > 0
-              ? "text-white drop-shadow-soft-md"
-              : p.head,
-          )}
-        >
-          {format(day, "d")}
-        </span>
+        {isCurrentPeriod ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleCellClick(day, dayEvents);
+            }}
+            aria-label={`${format(day, "EEEE d MMMM", { locale: dateLocale })}${dayEvents.length ? ` · ${countNoun(dayEvents.length, t("εκδήλωση", "event"), t("εκδηλώσεις", "events"))}` : ""}`}
+            className={cn(
+              // Desktop cells are small (72px at 1280px): the number sits top-left, clear of the
+              // daily-schedule button top-right.
+              "relative z-10 inline-flex min-h-7 min-w-7 items-center justify-center rounded-md text-sm md:text-base font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 md:absolute md:left-1.5 md:top-1.5",
+              dayNumberTone,
+            )}
+          >
+            {format(day, "d")}
+          </button>
+        ) : (
+          <span
+            className={cn(
+              "relative z-10 text-sm md:text-base font-bold md:absolute md:left-2.5 md:top-2",
+              dayNumberTone,
+            )}
+          >
+            {format(day, "d")}
+          </span>
+        )}
 
         {dayEvents.length > 0 && (
           <div className="md:hidden relative z-10 flex items-center justify-center bg-amber-500 text-white rounded-full w-[18px] h-[18px] text-xs font-bold mt-1 shadow-soft">
@@ -332,28 +365,28 @@ export default function MyCalendarPageContent() {
     <div className="w-full max-w-full min-w-0 space-y-4 md:space-y-5 animate-in slide-in-from-bottom-4 duration-500 fade-in">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 border-b border-white/5 pb-4 md:pb-4">
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3.5">
           <div
             className={cn(
-              "w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-soft border",
+              "w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 shadow-soft border",
               p.isDark
                 ? "bg-[hsl(220_16%_16%)] border-[hsl(220_13%_22%)]"
                 : "bg-white border-gray-100",
             )}
           >
-            <CalendarCheck className={cn("w-7 h-7", p.iconAccent)} />
+            <CalendarCheck className={cn("w-5 h-5", p.iconAccent)} />
           </div>
           <div>
             <h1
               className={cn(
-                "text-sm md:text-base font-extrabold tracking-tight",
+                CALENDAR_TYPO.pageTitle,
                 p.head,
               )}
             >
               {t("Το Ημερολόγιό μου", "My Calendar")}
             </h1>
             <p className={cn("text-sm font-medium mt-1", p.sub)}>
-              {t("Διαχειριστείτε το πρόγραμμά σας", "Manage your schedule")}
+              {t("Οργάνωσε το πρόγραμμά σου", "Manage your schedule")}
             </p>
           </div>
         </div>
@@ -414,8 +447,6 @@ export default function MyCalendarPageContent() {
         </div>
       </div>
 
-      <CopilotInlinePrompt />
-
       <ResourceStateGate
         isLoading={isLoading}
         isError={isError}
@@ -431,14 +462,13 @@ export default function MyCalendarPageContent() {
       >
       {upcomingEvents.length === 0 && (
         <EmptyState
+          character="explorer"
           icon={Compass}
-          title={t("Δεν έχετε προγραμματισμένες εκδηλώσεις", "No planned events yet")}
-          description={t(
-            "Εξερευνήστε εκδηλώσεις και μπείτε σε ομάδα — θα εμφανίζονται στο ημερολόγιο.",
-            "Explore events and join a group — they will show on your calendar.",
-          )}
+          title={t("Δεν έχεις προγραμματισμένες εκδηλώσεις", "No planned events yet")}
           actionLabel={t("Εξερεύνησε εκδηλώσεις", "Explore experiences")}
           onAction={() => navigate("/")}
+          secondaryLabel={t('Βρες Nakamas', 'Find Nakamas')}
+          onSecondary={() => navigate('/buddy-seek')}
           askAi
           askPrompt={t("Τι έχω αυτή την εβδομάδα; Πρότεινέ μου κάτι.", "What do I have this week? Suggest something.")}
         />
@@ -454,13 +484,13 @@ export default function MyCalendarPageContent() {
       >
         <div
           className={cn(
-            "flex items-center justify-between px-4 py-5 md:px-5 border-b",
+            "flex items-center justify-between px-4 py-3 md:px-5 border-b",
             p.borderB,
           )}
         >
           <h2
             className={cn(
-              "font-extrabold text-sm md:text-base tracking-tight capitalize",
+              "font-bold text-sm md:text-base tracking-tight capitalize",
               p.head,
             )}
           >
@@ -501,13 +531,8 @@ export default function MyCalendarPageContent() {
           </div>
         </div>
 
-        <p className={cn("text-xs font-medium px-4 md:px-5 py-2 border-b", p.borderB, p.muted)}>
-          {t(
-            "Πάτημα: προεπισκόπηση · Διπλό πάτημα: ωριαίο πρόγραμμα",
-            "Tap: preview · Double-tap: hourly schedule",
-          )}
-        </p>
 
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
         <AnimatePresence mode="wait">
           {view === "week" && (
             <motion.div
@@ -521,17 +546,17 @@ export default function MyCalendarPageContent() {
               <div className="grid grid-cols-7 gap-1 md:gap-2 mb-2 md:mb-4">
                 {[
                   t("Δευ", "Mon"),
-                  t("Τρι", "Tue"),
+                  t("Τρί", "Tue"),
                   t("Τετ", "Wed"),
-                  t("Πεμ", "Thu"),
+                  t("Πέμ", "Thu"),
                   t("Παρ", "Fri"),
-                  t("Σαβ", "Sat"),
+                  t("Σάβ", "Sat"),
                   t("Κυρ", "Sun"),
                 ].map((d, i) => (
                   <div key={i} className="text-center group cursor-default">
                     <div
                       className={cn(
-                        "text-xs md:text-xs font-bold uppercase tracking-widest mb-1 transition-colors",
+                        "text-xs md:text-xs font-bold tracking-widest mb-1 transition-colors",
                         isToday(days[i]) ? p.iconAccent : p.muted,
                       )}
                     >
@@ -560,17 +585,17 @@ export default function MyCalendarPageContent() {
               <div className="grid grid-cols-7 gap-1 md:gap-2 mb-2 md:mb-4">
                 {[
                   t("Δευ", "Mon"),
-                  t("Τρι", "Tue"),
+                  t("Τρί", "Tue"),
                   t("Τετ", "Wed"),
-                  t("Πεμ", "Thu"),
+                  t("Πέμ", "Thu"),
                   t("Παρ", "Fri"),
-                  t("Σαβ", "Sat"),
+                  t("Σάβ", "Sat"),
                   t("Κυρ", "Sun"),
                 ].map((d) => (
                   <div
                     key={d}
                     className={cn(
-                      "text-center text-xs md:text-xs font-bold uppercase tracking-widest py-2 rounded-lg",
+                      "text-center text-xs md:text-xs font-bold tracking-widest py-2 rounded-lg",
                       p.isDark
                         ? "bg-white/5 text-gray-400"
                         : "bg-gray-50 text-gray-500",
@@ -603,7 +628,7 @@ export default function MyCalendarPageContent() {
                 <div className={cn("mt-5 border-t pt-4 space-y-3", p.borderB)}>
                   <h4
                     className={cn(
-                      "text-xs font-bold uppercase tracking-widest pl-1 mb-4",
+                      "text-xs font-bold tracking-widest pl-1 mb-4",
                       p.head,
                     )}
                   >
@@ -622,11 +647,11 @@ export default function MyCalendarPageContent() {
                     >
                       <div
                         className={cn(
-                          "text-xs font-bold w-11 shrink-0 uppercase tracking-widest text-center",
+                          "text-xs font-bold w-11 shrink-0 tracking-widest text-center",
                           p.muted,
                         )}
                       >
-                        {format(event.parsedDate, "d MMM", { locale: dateLocale })}
+                        {formatPlanWhenDay(event.parsedDate, language)}
                       </div>
                       <div className="w-2.5 h-2.5 rounded-full bg-cyan-500 shadow-[0_0_8px_rgba(6,182,212,0.5)] shrink-0" />
                       <div
@@ -639,7 +664,7 @@ export default function MyCalendarPageContent() {
                       </div>
                       <span
                         className={cn(
-                          "text-xs uppercase tracking-widest font-black px-2 py-1 flex items-center justify-center rounded-lg shrink-0",
+                          "text-xs tracking-widest font-bold px-2 py-1 flex items-center justify-center rounded-lg shrink-0",
                           p.isDark
                             ? "bg-emerald-900/30 text-emerald-400"
                             : "bg-emerald-50 text-emerald-600",
@@ -654,6 +679,34 @@ export default function MyCalendarPageContent() {
             </motion.div>
           )}
         </AnimatePresence>
+        <aside className={cn("border-t p-4 lg:border-l lg:border-t-0 lg:p-5", p.borderB)} aria-labelledby="selected-day-events">
+          <h3 id="selected-day-events" className={cn("text-sm font-bold", p.head)}>
+            {format(selectedDay, "EEEE d MMMM", { locale: dateLocale })}
+          </h3>
+          {upcomingEvents.filter((event) => isSameDay(event.parsedDate, selectedDay)).length > 0 ? (
+            <ul className="mt-3 space-y-2">
+              {upcomingEvents.filter((event) => isSameDay(event.parsedDate, selectedDay)).map((event) => (
+                <li key={event.id}>
+                  <button type="button" onClick={() => navigate(`/events/${event.id}`)} className={cn("flex min-h-14 w-full items-center gap-3 rounded-xl border p-2 text-left", p.borderB, p.cardHover)}>
+                    <EventCoverImg event={event} alt="" className="h-10 w-12 shrink-0 rounded-lg object-cover" />
+                    <span className="min-w-0">
+                      <span className={cn("block truncate text-xs font-bold", p.head)}>{event.title}</span>
+                      <span className={cn("block text-2xs font-medium", p.muted)}>{event.time} · {formatLocationArea(event.locationArea, language)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState
+              character="explorer"
+              icon={CalendarClock}
+              title={t('Δεν υπάρχουν εκδηλώσεις για αυτή την ημέρα.', 'No events on this day.')}
+              className="mt-3"
+            />
+          )}
+        </aside>
+        </div>
       </div>
 
       {dayStoryEvents && (

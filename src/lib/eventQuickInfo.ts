@@ -1,5 +1,7 @@
 import type { Event, Group, TrustTier } from '../types';
 import { tierLabelEl, tierLabelEn } from './trust';
+import { formatEur } from './money';
+import { countNoun } from './plural';
 
 export type ComfortLevelLabel = 'public' | 'organized' | 'high_trust' | 'basic';
 
@@ -85,7 +87,7 @@ export function buildEventQuickInfo(
   const comfortLabels: Record<ComfortLevelLabel, [string, string]> = {
     public: ['Δημόσιος χώρος', 'Public'],
     organized: ['Οργανωμένη συνάντηση', 'Organized'],
-    high_trust: ['Υψηλής εμπιστοσύνης', 'High-trust'],
+    high_trust: ['Επιβεβαιωμένη ομάδα', 'Confirmed group'],
     basic: ['Βασικό', 'Basic'],
   };
 
@@ -112,10 +114,10 @@ export function buildEventQuickInfo(
     groupStatusEl = 'Δεν έχουν δημιουργηθεί ομάδες ακόμα';
     groupStatusEn = 'No groups formed yet';
   } else {
-    groupStatusEl = `${eventGroups.length} ${eventGroups.length === 1 ? 'ομάδα' : 'ομάδες'} · ${totalMembers} μέλη`;
-    groupStatusEn = `${eventGroups.length} group(s) · ${totalMembers} members`;
+    groupStatusEl = `${countNoun(eventGroups.length, 'ομάδα', 'ομάδες')} · ${countNoun(totalMembers, 'μέλος', 'μέλη')}`;
+    groupStatusEn = `${countNoun(eventGroups.length, 'group', 'groups')} · ${countNoun(totalMembers, 'member', 'members')}`;
     if (confirmed > 0 || pending > 0) {
-      groupStatusEl += ` · ${confirmed} επιβεβαιωμένες`;
+      groupStatusEl += ` · ${confirmed} ${confirmed === 1 ? 'επιβεβαιωμένη' : 'επιβεβαιωμένες'}`;
       groupStatusEn += ` · ${confirmed} confirmed`;
     }
   }
@@ -127,11 +129,11 @@ export function buildEventQuickInfo(
     comfortLevelEl: comfortEl,
     comfortLevelEn: comfortEn,
     verificationEl: verificationRequired
-      ? t('Απαιτείται επαλήθευση', 'Verification required')
-      : t('Χωρίς επιπλέον επαλήθευση', 'No extra verification'),
-    verificationEn: verificationRequired ? 'Verification required' : 'No extra verification',
-    costEl: event.isPaid ? `€${event.price}` : t('Δωρεάν', 'Free'),
-    costEn: event.isPaid ? `€${event.price}` : 'Free',
+      ? t('Email και τηλέφωνο', 'Email and phone')
+      : t('Ανοιχτό', 'Open'),
+    verificationEn: verificationRequired ? 'Email and phone' : 'Open',
+    costEl: event.isPaid ? formatEur(event.price, 'el') : t('Δωρεάν', 'Free'),
+    costEn: event.isPaid ? formatEur(event.price, 'en') : 'Free',
     groupStatusEl,
     groupStatusEn,
     locationTypeEl: locEl,

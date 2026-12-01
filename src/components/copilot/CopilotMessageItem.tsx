@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle,
   Bookmark,
   BookmarkCheck,
   Check,
@@ -23,6 +22,7 @@ import { canUndo, cancelAction, confirmAction, undoAction } from '../../ai/copil
 import { formatEventLine } from '../../ai/actions';
 import { explainEventMatch } from '../../lib/matchingExplain';
 import { trackEvent } from '../../lib/analytics';
+import { EventCoverImg } from '../common/EventCoverImg';
 
 /** Minimal, safe rendering of model text (no HTML): strips markdown emphasis, keeps bullets. */
 function cleanModelText(text: string): string {
@@ -159,20 +159,16 @@ function EventResult({ eventId, index, onNavigate }: { eventId: string; index: n
     <li className="group relative flex items-center gap-3 rounded-xl border border-border bg-surface-raised p-2 pr-1.5 transition-colors hover:border-border-strong">
       <span
         aria-hidden
-        className="absolute -left-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1 text-2xs font-bold text-surface-raised tabular-nums"
+        className="absolute -left-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1 text-count font-bold text-surface-raised tabular-nums"
       >
         {index + 1}
       </span>
       <button type="button" onClick={open} className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg">
-        {event.imageUrl ? (
-          <img src={event.imageUrl} alt="" referrerPolicy="no-referrer" className="h-10 w-10 shrink-0 rounded-lg object-cover" />
-        ) : (
-          <span className="h-10 w-10 shrink-0 rounded-lg bg-accent-soft" />
-        )}
+        <EventCoverImg event={event} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-ink">{event.title}</span>
           <span className="block truncate text-xs text-ink-muted">{formatEventLine(event, language).split(' · ').slice(1).join(' · ')}</span>
-          {matchReason && <span className="block truncate text-2xs font-medium text-accent">{matchReason}</span>}
+          {matchReason && <span className="block truncate text-xs font-medium text-accent">{matchReason}</span>}
         </span>
       </button>
       <button
@@ -180,12 +176,13 @@ function EventResult({ eventId, index, onNavigate }: { eventId: string; index: n
         onClick={() => {
           const nextSaved = !saved;
           toggleSaved(event.id);
-          if (nextSaved) {
-            toast.success(t('Αποθηκεύτηκε', 'Saved'), {
-              action: { label: t('Αποθηκευμένα', 'Saved'), onClick: () => navigate('/saved') },
+          if (!nextSaved) {
+            toast.success(t('Αφαιρέθηκε από τα αποθηκευμένα', 'Removed from saved'), {
+              action: {
+                label: t('Αναίρεση', 'Undo'),
+                onClick: () => toggleSaved(event.id),
+              },
             });
-          } else {
-            toast.success(t('Αφαιρέθηκε από τα αποθηκευμένα', 'Removed from saved'));
           }
         }}
         aria-pressed={saved}
@@ -275,7 +272,7 @@ export function CopilotMessageItem({ message, onNavigate }: { message: CopilotMe
   if (message.compact) {
     return (
       <p className={cn('flex items-start gap-1.5 text-xs font-medium', message.error ? 'text-red-600 dark:text-red-400' : 'text-ink-muted')}>
-        {message.error ? <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
+        {message.error ? <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
         <span className="flex-1">{body}</span>
         {undoable && (
           <button type="button" onClick={() => undoAction(message.id)} className="shrink-0 font-semibold text-accent underline-offset-2 hover:underline">

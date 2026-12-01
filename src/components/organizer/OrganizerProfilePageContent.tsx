@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, Navigate } from 'react-router-dom';
 import { useStore } from '../../store';
 import { Card } from '../common/Card';
 import { Badge } from '../common/Badge';
@@ -17,10 +17,22 @@ import {
   canViewerContactOrganizer,
   projectProfileForViewer,
 } from '../../lib/profilePrivacy';
+import { useWallAccess, useWallStore } from '../../store/wallStore';
+import { APP_TYPO } from '../../lib/typographyTokens';
+import { canPostOnWall, profileWallPosts } from '../../lib/audience';
+import { PostComposer } from '../wall/PostComposer';
+import { WallPostList } from '../wall/WallPostList';
+import { profilePathFor } from '../../lib/profileLinks';
+import { OrganizerCalendarCard } from '../outings/OrganizerCalendarCard';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
+import { useCategoryLabel } from '../../hooks/useCategoryLabel';
+import { formatEur } from '../../lib/money';
+import { formatLocationArea } from '../../lib/eventDisplay';
 
 export default function OrganizerProfilePageContent() {
   const { id } = useParams();
   const { t, language } = useLanguage();
+  const categoryLabel = useCategoryLabel();
   const p = usePageContrast();
   const [showContactModal, setShowContactModal] = useState(false);
   const [contactMessage, setContactMessage] = useState('');
@@ -33,9 +45,19 @@ export default function OrganizerProfilePageContent() {
   const feedbackSubmitted = useStore((state) => state.feedbackSubmitted);
   const organizer = users.find((u) => u.id === id);
 
+  const lists = useWallStore((state) => state.lists);
+  const wallPostsAll = useWallStore((state) => state.posts);
+  const wallAccess = useWallAccess();
   const privacyCtx = useMemo(
-    () => ({ blockedUserIds, groups }),
-    [blockedUserIds, groups],
+    () => ({ blockedUserIds, groups, users, lists }),
+    [blockedUserIds, groups, users, lists],
+  );
+  const wallPosts = useMemo(
+    () =>
+      organizer
+        ? profileWallPosts(currentUser?.id ?? null, organizer.id, wallPostsAll, wallAccess)
+        : [],
+    [organizer, currentUser?.id, wallPostsAll, wallAccess],
   );
 
   const projected = useMemo(
@@ -61,20 +83,23 @@ export default function OrganizerProfilePageContent() {
     );
   }
 
+  // Members who are not organizers have a personal profile with a wall.
+  if (!organizer.isOrganizer) return <Navigate to={profilePathFor(organizer)} replace />;
+
   if (!projected.access.allowed || projected.access.level === 'hidden') {
     return (
       <div className="mx-auto max-w-full space-y-4 py-10 text-center">
         <div className={cn('mx-auto flex h-16 w-16 items-center justify-center rounded-full border', p.borderB, p.cardSurface)}>
           <Lock className={cn('h-7 w-7', p.muted)} aria-hidden />
         </div>
-        <h1 className={cn('text-sm md:text-base font-bold', p.head)}>
+        <h1 className={cn(APP_TYPO.pageTitle, p.head)}>
           {t('Ιδιωτικό προφίλ', 'Private profile')}
         </h1>
-        <p className={cn('text-sm font-medium max-w-md mx-auto', p.sub)}>
+        <p className={cn(APP_TYPO.pageSub, 'max-w-md mx-auto', p.sub)}>
           {t(projected.access.reasonEl, projected.access.reasonEn)}
         </p>
         <Link to="/connections" className="text-sm font-bold text-cyan-600 hover:underline">
-          {t('Οι συνδέσεις μου', 'My connections')}
+          {t('Οι Nakamas μου', 'My Nakamas')}
         </Link>
       </div>
     );
@@ -103,7 +128,7 @@ export default function OrganizerProfilePageContent() {
   const handleOpenContact = () => {
     if (!contactGate?.allowed) {
       toast.message(
-        t('Δεν μπορείτε να επικοινωνήσετε', 'Cannot contact'),
+        t('Δεν μπορείς να επικοινωνήσεις', 'Cannot contact'),
         {
           description: t(
             contactGate?.reasonEl ?? 'Περιορισμένο από ρυθμίσεις απορρήτου',
@@ -118,7 +143,7 @@ export default function OrganizerProfilePageContent() {
 
   const handleSendMessage = () => {
     if (!contactMessage.trim()) {
-      toast.error(t('Γράψτε ένα μήνυμα πριν την αποστολή.', 'Write a message before sending.'));
+      toast.error(t('Γράψε ένα μήνυμα πριν την αποστολή.', 'Write a message before sending.'));
       return;
     }
     const res = sendOrganizerMessage(organizer.id, contactMessage.trim());
@@ -126,12 +151,12 @@ export default function OrganizerProfilePageContent() {
       toast.error(t(res.reasonEl ?? 'Απορρίφθηκε', res.reasonEn ?? 'Rejected'));
       return;
     }
-    toast.success(t('Το μήνυμά σας στάλθηκε στον διοργανωτή', 'Message sent to the organizer'));
+    toast.success(t('Το μήνυμά σου στάλθηκε στον διοργανωτή', 'Message sent to the organizer'));
     closeContactModal();
   };
 
   return (
-    <div className="mx-auto max-w-full space-y-5 relative">
+    <div className="mx-auto max-w-full space-y-4 relative">
       {limited && (
         <p
           role="status"
@@ -147,13 +172,9 @@ export default function OrganizerProfilePageContent() {
 
       <div className={cn('rounded-2xl border p-5 shadow-soft text-center sm:text-left sm:flex sm:items-start gap-5', p.cardSurface, p.borderB)}>
         <div className={cn('w-32 h-32 rounded-full overflow-hidden mx-auto sm:mx-0 shrink-0 border-4 shadow-soft-md', p.isDark ? 'border-gray-700 bg-gray-800' : 'border-white bg-gray-100')}>
-          {projected.photoUrl ? (
-            <img referrerPolicy="no-referrer" src={projected.photoUrl} alt={projected.name} className="w-full h-full object-cover" />
-          ) : (
-            <div className={cn('w-full h-full flex items-center justify-center text-sm md:text-base font-bold', p.muted)}>
-              {projected.name.substring(0, 2).toUpperCase()}
-            </div>
-          )}
+          <div className={cn('w-full h-full flex items-center justify-center text-sm md:text-base font-bold uppercase', p.muted)}>
+            <PhotoOrInitials src={projected.photoUrl} name={projected.name} />
+          </div>
         </div>
 
         <div className="mt-4 sm:mt-0 flex-1 space-y-4">
@@ -161,19 +182,19 @@ export default function OrganizerProfilePageContent() {
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-2">
               {!limited && isVerifiedOrganizer && (
                 <Badge variant="outline" icon={<ShieldCheck className="h-3 w-3 text-cyan-600" />}>
-                  {t('Επαληθευμένος Διοργανωτής', 'Verified Organizer')}
+                  {t('Επαληθευμένος διοργανωτής', 'Verified Organizer')}
                 </Badge>
               )}
               {!limited && (
                 <Badge variant="neutral">
-                  {t('Επίπεδο Εμπιστοσύνης', 'Trust Tier')}: {t(tierLabelEl(organizer.trustTier), tierLabelEn(organizer.trustTier))}
+                  {t('Επίπεδο επαλήθευσης', 'Trust Tier')}: {t(tierLabelEl(organizer.trustTier), tierLabelEn(organizer.trustTier))}
                 </Badge>
               )}
             </div>
-            <h1 className={cn('text-sm md:text-base font-bold', p.head)}>{projected.name}</h1>
+            <h1 className={cn(APP_TYPO.pageTitle, p.head)}>{projected.name}</h1>
             {projected.city && (
-              <p className={cn('text-sm font-medium mt-1', p.sub)}>
-                <MapPin className="h-3.5 w-3.5 inline mr-1" /> {projected.city}
+              <p className={cn(APP_TYPO.pageSub, 'mt-1', p.sub)}>
+                <MapPin className="h-3.5 w-3.5 inline mr-1" /> {formatLocationArea(projected.city, language)}
               </p>
             )}
           </div>
@@ -212,7 +233,7 @@ export default function OrganizerProfilePageContent() {
               onClick={handleOpenContact}
               disabled={!projected.showContact}
               className={cn(
-                'text-2xs font-bold tracking-wide transition-colors flex items-center gap-1',
+                'tap-area-y text-2xs font-bold tracking-wide transition-colors flex items-center gap-1',
                 projected.showContact ? cn(p.muted, p.hoverText) : 'opacity-40 cursor-not-allowed',
               )}
               aria-label={t('Επικοινωνία με διοργανωτή', 'Contact organizer')}
@@ -225,7 +246,7 @@ export default function OrganizerProfilePageContent() {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={handleWebsiteClick}
-                className={cn('text-2xs font-bold tracking-wide transition-colors flex items-center gap-1', p.muted, p.hoverText)}
+                className={cn('tap-area-y text-2xs font-bold tracking-wide transition-colors flex items-center gap-1', p.muted, p.hoverText)}
                 aria-label={t('Ιστότοπος διοργανωτή', 'Organizer website')}
               >
                 <Globe className="h-4 w-4" /> {t('Ιστότοπος', 'Website')}
@@ -235,9 +256,12 @@ export default function OrganizerProfilePageContent() {
         </div>
       </div>
 
+      {/* Φ27 — follow + live .ics + embeddable widget (Luma, adapted) */}
+      <OrganizerCalendarCard organizerId={organizer.id} organizerName={projected.name} />
+
       <div className="space-y-4">
         <h2 className={cn('text-sm md:text-base font-bold', p.head)}>
-          {t('Επερχόμενες Εκδηλώσεις από', 'Upcoming Events by')} {projected.name}
+          {t('Επερχόμενες εκδηλώσεις από', 'Upcoming Events by')} {projected.name}
         </h2>
         {hostedEvents.length === 0 ? (
           <div className={cn('text-center py-4 rounded-2xl border border-dashed', p.isDark ? 'bg-white/5 border-white/10' : 'bg-gray-50 border-gray-200')}>
@@ -259,13 +283,13 @@ export default function OrganizerProfilePageContent() {
                   <div className="flex-1">
                     <h3 className={cn('card-heading font-bold line-clamp-1 group-hover:text-cyan-600 transition-colors', p.head)}>{event.title}</h3>
                     <p className={cn('card-meta mt-1', p.muted)}>
-                      <span className="capitalize">{event.category}</span>
+                      <span>{categoryLabel(event.category)}</span>
                       <span aria-hidden className="opacity-40"> · </span>
                       {event.time}
                       <span aria-hidden className="opacity-40"> · </span>
-                      {event.locationArea}
+                      {formatLocationArea(event.locationArea, language)}
                       <span aria-hidden className="opacity-40"> · </span>
-                      {event.isPaid ? `€${event.price}` : t('Δωρεάν', 'Free')}
+                      {event.isPaid ? formatEur(event.price, language) : t('Δωρεάν', 'Free')}
                     </p>
                   </div>
                   <div className={cn('hidden sm:flex items-center card-meta font-semibold text-cyan-600 self-center')}>
@@ -278,6 +302,24 @@ export default function OrganizerProfilePageContent() {
         )}
       </div>
 
+      {!limited && (
+        <section className="space-y-3" aria-labelledby="organizer-wall-title">
+          <h2 id="organizer-wall-title" className={cn('text-sm md:text-base font-bold', p.head)}>
+            {t('Ανακοινώσεις & τοίχος', 'Announcements & Wall')}
+          </h2>
+          {currentUser && canPostOnWall(currentUser.id, organizer.id, wallAccess).allowed && (
+            <PostComposer key={organizer.id} wallOwnerId={organizer.id} />
+          )}
+          {wallPosts.length === 0 ? (
+            <p className={cn('rounded-2xl border border-dashed px-4 py-4 text-center text-sm font-medium', p.borderB, p.muted)}>
+              {t('Δεν υπάρχουν ανακοινώσεις ακόμα.', 'No announcements yet.')}
+            </p>
+          ) : (
+            <WallPostList posts={wallPosts} />
+          )}
+        </section>
+      )}
+
       <Modal
         open={showContactModal}
         onClose={closeContactModal}
@@ -286,7 +328,7 @@ export default function OrganizerProfilePageContent() {
       >
         <p className="card-copy mb-4 text-ink-muted">
           {t(
-            'Στείλτε ένα ασφαλές μήνυμα σε αυτόν τον διοργανωτή για τις εκδηλώσεις του, τα εισιτήρια ή γενικές ερωτήσεις.',
+            'Στείλε ένα ασφαλές μήνυμα σε αυτόν τον διοργανωτή για τις εκδηλώσεις του, τα εισιτήρια ή γενικές ερωτήσεις.',
             'Send a secure message to this organizer about their events, ticketing issues, or general inquiries.',
           )}
         </p>
@@ -296,7 +338,7 @@ export default function OrganizerProfilePageContent() {
           onChange={(e) => setContactMessage(e.target.value)}
           className="w-full border border-border rounded-lg p-3 text-sm resize-none mb-4 outline-none focus:ring-2 focus:ring-accent bg-surface-raised text-ink"
           rows={4}
-          placeholder={t('Το μήνυμά σας...', 'Your message...')}
+          placeholder={t('Το μήνυμά σου...', 'Your message...')}
         />
         <div className="flex justify-end gap-3">
           <button
@@ -311,7 +353,7 @@ export default function OrganizerProfilePageContent() {
             onClick={handleSendMessage}
             className="px-4 py-2 text-xs font-bold text-accent-fg bg-accent hover:bg-accent-strong rounded-lg transition-colors"
           >
-            {t('Αποστολή Μηνύματος', 'Send Message')}
+            {t('Αποστολή μηνύματος', 'Send Message')}
           </button>
         </div>
       </Modal>

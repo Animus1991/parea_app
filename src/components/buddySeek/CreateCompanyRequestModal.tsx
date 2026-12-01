@@ -16,6 +16,7 @@ import type {
   ProfileExposure,
   VisibilityMode,
 } from '../../types/companyRequest';
+import { AppSelect } from '../common/AppSelect';
 
 const STEPS = 5;
 
@@ -62,9 +63,9 @@ export function CreateCompanyRequestModal({
       setLookingForType(existingRequest.lookingForType);
       setVisibilityMode(existingRequest.visibilityMode);
       setProfileExposure(existingRequest.profileExposure);
-      setPreferredGroupMin(existingRequest.preferredGroupMin);
-      setPreferredGroupMax(existingRequest.preferredGroupMax);
-      setFlexibleDates(existingRequest.flexibleDates);
+      setPreferredGroupMin(existingRequest.preferredGroupMin ?? 3);
+      setPreferredGroupMax(existingRequest.preferredGroupMax ?? 6);
+      setFlexibleDates(existingRequest.flexibleDates ?? true);
       setMeetingPreference(existingRequest.meetingPreference);
       setMessage(existingRequest.message ?? '');
     } else {
@@ -160,7 +161,7 @@ export function CreateCompanyRequestModal({
       className="fixed inset-0 z-modal flex items-end sm:items-center justify-center sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={isEdit ? t('Επεξεργασία αιτήματος', 'Edit request') : t('Ψάχνετε Nakamas;', 'Looking for Nakamas?')}
+      aria-label={isEdit ? t('Επεξεργασία αιτήματος', 'Edit request') : t('Ψάχνεις Nakamas;', 'Looking for Nakamas?')}
     >
       <button type="button" tabIndex={-1} className="absolute inset-0 bg-black/50" onClick={onClose} aria-label={t('Κλείσιμο', 'Close')} />
       <div
@@ -172,7 +173,7 @@ export function CreateCompanyRequestModal({
           <h2 className="text-sm md:text-base font-bold">
             {isEdit
               ? t('Επεξεργασία αιτήματος', 'Edit request')
-              : t('Ψάχνετε Nakamas;', 'Looking for Nakamas?')}
+              : t('Ψάχνεις Nakamas;', 'Looking for Nakamas?')}
           </h2>
           <p className="text-xs opacity-70 mt-0.5">
             {t('Βήμα', 'Step')} {step + 1}/{STEPS} · {event.title}
@@ -187,7 +188,7 @@ export function CreateCompanyRequestModal({
         <div className="p-4 overflow-y-auto flex-1 space-y-4">
           {step === 0 && (
             <div className="space-y-2">
-              <p className="text-sm font-bold">{t('Τι ψάχνετε;', 'What are you looking for?')}</p>
+              <p className="text-sm font-bold">{t('Τι ψάχνεις;', 'What are you looking for?')}</p>
               {(
                 [
                   ['join_group', 'Ένταξη σε υπάρχουσα ομάδα', 'Join an existing group'],
@@ -224,7 +225,7 @@ export function CreateCompanyRequestModal({
               ))}
               <p className="text-xs opacity-60 flex items-center gap-1">
                 <Shield className="w-3 h-3" aria-hidden />
-                {t('Το αίτημά σας δεν είναι δημόσιο από προεπιλογή.', 'Your request is not public by default.')}
+                {t('Το αίτημά σου δεν είναι δημόσιο από προεπιλογή.', 'Your request is not public by default.')}
               </p>
             </div>
           )}
@@ -274,16 +275,18 @@ export function CreateCompanyRequestModal({
                 <input type="checkbox" checked={flexibleDates} onChange={(e) => setFlexibleDates(e.target.checked)} />
                 {t('Ευέλικτες ημερομηνίες', 'Flexible dates')}
               </label>
-              <select aria-label={t("Σημείο συνάντησης", "Meeting preference")}
+              <AppSelect
+                ariaLabel={t("Σημείο συνάντησης", "Meeting preference")}
                 value={meetingPreference}
-                onChange={(e) => setMeetingPreference(e.target.value as MeetingPreference)}
+                onValueChange={(v) => setMeetingPreference(v as MeetingPreference)}
                 className="w-full rounded-xl border border-border px-3 py-2 text-sm bg-surface-raised"
-              >
-                <option value="at_venue">{t('Στον χώρο', 'At venue')}</option>
-                <option value="coffee_before">{t('Καφές πριν', 'Coffee before')}</option>
-                <option value="walk_after">{t('Περπάτημα μετά', 'Walk after')}</option>
-                <option value="chat_first">{t('Chat πρώτα', 'Group chat first')}</option>
-              </select>
+                options={[
+                  { value: 'at_venue', label: t('Στον χώρο', 'At venue') },
+                  { value: 'coffee_before', label: t('Καφές πριν', 'Coffee before') },
+                  { value: 'walk_after', label: t('Περπάτημα μετά', 'Walk after') },
+                  { value: 'chat_first', label: t('Συνομιλία πρώτα', 'Chat first') },
+                ]}
+              />
               <textarea
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
@@ -307,7 +310,7 @@ export function CreateCompanyRequestModal({
                 <li>
                   {t('Εμφανίζονται', 'Shown')}: {exposureSummary(profileExposure, t)}
                 </li>
-                <li>{t('Μπορείτε να επεξεργαστείτε, να παύσετε ή να διαγράψετε ανά πάσα στιγμή.', 'You can edit, pause, or delete anytime.')}</li>
+                <li>{t('Μπορείς να το επεξεργαστείς, να το παύσεις ή να το διαγράψεις όποτε θέλεις.', 'You can edit, pause, or delete anytime.')}</li>
               </ul>
               <CompanyRequestCard
                 request={previewRequest}
@@ -325,7 +328,7 @@ export function CreateCompanyRequestModal({
             <button
               type="button"
               onClick={() => setStep((s) => s - 1)}
-              className="min-h-11 px-4 rounded-2xl border border-border text-xs font-bold flex items-center gap-1"
+              className="min-h-8 px-4 rounded-2xl border border-border text-xs font-bold flex items-center gap-1"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden /> {t('Πίσω', 'Back')}
             </button>
@@ -335,20 +338,20 @@ export function CreateCompanyRequestModal({
               type="button"
               data-autofocus
               onClick={() => setStep((s) => s + 1)}
-              className="flex-1 min-h-11 rounded-2xl bg-accent hover:bg-accent-strong text-accent-fg text-xs font-bold flex items-center justify-center gap-1"
+              className="flex-1 min-h-8 rounded-2xl bg-accent hover:bg-accent-strong text-accent-fg text-xs font-bold flex items-center justify-center gap-1"
             >
               {t('Συνέχεια', 'Continue')} <ChevronRight className="w-4 h-4" aria-hidden />
             </button>
           ) : (
             <>
-              <button type="button" onClick={saveAsDraft} className="min-h-11 px-3 rounded-2xl border border-border text-xs font-bold">
+              <button type="button" onClick={saveAsDraft} className="min-h-8 px-3 rounded-2xl border border-border text-xs font-bold">
                 {t('Πρόχειρο', 'Draft')}
               </button>
               <button
                 type="button"
                 data-autofocus
                 onClick={publishNow}
-                className="flex-1 min-h-11 rounded-2xl bg-accent hover:bg-accent-strong text-accent-fg text-xs font-bold"
+                className="flex-1 min-h-8 rounded-2xl bg-accent hover:bg-accent-strong text-accent-fg text-xs font-bold"
               >
                 {isEdit
                   ? t('Αποθήκευση αλλαγών', 'Save changes')

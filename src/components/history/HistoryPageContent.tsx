@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { History as HistoryIcon, MapPin, Calendar, Star, CheckCircle2, Search, TrendingUp, Users, Award } from 'lucide-react';
 import { useStore } from '../../store';
 import { useNavigate } from 'react-router-dom';
-import { format, parseISO } from 'date-fns';
+import { parseISO } from 'date-fns';
 import { Card } from '../common/Card';
 import { EmptyState } from '../common/EmptyState';
 import { EventCardSkeleton } from '../common/Skeleton';
@@ -12,12 +12,16 @@ import { useLanguage } from '../../lib/i18n';
 import { APP_TYPO } from '../../lib/typographyTokens';
 import { cn } from '../../lib/utils';
 import { usePageContrast } from '../../hooks/usePageContrast';
-import { dateFnsLocale } from '../../lib/dateLocale';
-import { CopilotInlinePrompt } from '../copilot/CopilotInlinePrompt';
+import { formatPlanWhen } from '../../lib/dateLocale';
+import { EventCoverImg } from '../common/EventCoverImg';
 import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
+import { useCategoryLabel } from '../../hooks/useCategoryLabel';
+import { formatLocationArea, locationMatchesQuery } from '../../lib/eventDisplay';
+import { countNoun } from '../../lib/plural';
 
 export default function HistoryPageContent() {
   const { t, language } = useLanguage();
+  const categoryLabel = useCategoryLabel();
   const navigate = useNavigate();
   const a = usePageContrast();
 
@@ -27,6 +31,7 @@ export default function HistoryPageContent() {
   const feedbackSubmitted = useStore((s) => s.feedbackSubmitted);
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'all' | 'reviewed' | 'pending'>('all');
+  const [listLimit, setListLimit] = useState(12);
 
   const allPastEvents = useMemo(() => {
     if (!currentUser) return [];
@@ -49,13 +54,13 @@ export default function HistoryPageContent() {
       list = list.filter(
         (e) =>
           e.title.toLowerCase().includes(q) ||
-          e.locationArea.toLowerCase().includes(q),
+          locationMatchesQuery(e.locationArea, q, language),
       );
     }
     if (tab === 'reviewed') list = list.filter((e) => Boolean(feedbackSubmitted[e.id]));
     if (tab === 'pending') list = list.filter((e) => !feedbackSubmitted[e.id]);
     return list;
-  }, [allPastEvents, feedbackSubmitted, search, tab]);
+  }, [allPastEvents, feedbackSubmitted, language, search, tab]);
 
   const totalAttended = allPastEvents.length;
   const reviewedCount = allPastEvents.filter((e) => feedbackSubmitted[e.id]).length;
@@ -72,46 +77,50 @@ export default function HistoryPageContent() {
     titleEl: 'Ιστορικό',
     titleEn: 'History',
     state: tab,
-    summaryEl: `${totalAttended} εκδηλώσεις · ${totalAttended - reviewedCount} χωρίς αξιολόγηση`,
-    summaryEn: `${totalAttended} events · ${totalAttended - reviewedCount} without review`,
+    summaryEl: `${countNoun(totalAttended, 'εκδήλωση', 'εκδηλώσεις')} · ${totalAttended - reviewedCount} χωρίς αξιολόγηση`,
+    summaryEn: `${countNoun(totalAttended, 'event', 'events')} · ${totalAttended - reviewedCount} without review`,
     visibleIds: pastEvents.slice(0, 8).map((e) => e.id),
   });
 
   return (
-    <div className="max-w-full mx-auto space-y-5 animate-in slide-in-from-bottom-4 duration-500 fade-in">
+    <div className="max-w-full mx-auto space-y-4 animate-in slide-in-from-bottom-4 duration-500 fade-in">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className={cn(APP_TYPO.pageTitle, a.head)}>{t('Ιστορικό', 'History')}</h1>
-          <p className={cn(APP_TYPO.pageSub, 'mt-1', a.sub)}>{t('Εκδηλώσεις που έχετε παρακολουθήσει', 'Events you\'ve attended')}</p>
+          <p className={cn(APP_TYPO.pageSub, 'mt-1', a.sub)}>{t('Εκδηλώσεις που έχεις παρακολουθήσει', 'Events you\'ve attended')}</p>
         </div>
       </div>
 
-      <CopilotInlinePrompt />
-
-      {/* Summary Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card className={cn("p-3.5 text-center border", a.statBg)}>
-          <TrendingUp className={cn("w-4 h-4 mx-auto mb-1", a.statVal)} />
-          <p className={cn(APP_TYPO.statValue, a.head)}>{totalAttended}</p>
-          <p className={cn(APP_TYPO.sectionLabel, a.muted)}>{t('Εκδηλώσεις', 'Events')}</p>
+      {/* Summary: one quiet line; zeros become an invitation instead of empty tiles */}
+      {totalAttended === 0 ? (
+        <p className={cn('text-sm font-medium', a.sub)}>
+          {t('Η πρώτη σου βραδιά θα εμφανιστεί εδώ.', 'Your first night will show up here.')}
+        </p>
+      ) : (
+        <Card className={cn('px-4 py-3 border flex flex-wrap items-center gap-x-5 gap-y-2 text-sm', a.statBg)}>
+          <span className={cn('inline-flex items-center gap-1.5 font-semibold', a.head)}>
+            <TrendingUp className={cn('w-4 h-4', a.statVal)} aria-hidden />
+            {totalAttended} {t(totalAttended === 1 ? 'εκδήλωση' : 'εκδηλώσεις', totalAttended === 1 ? 'event' : 'events')}
+          </span>
+          {peopleMet > 0 && (
+            <span className={cn('inline-flex items-center gap-1.5 font-semibold', a.head)}>
+              <Users className={cn('w-4 h-4', a.statVal)} aria-hidden />
+              {peopleMet} {t('άτομα', 'people')}
+            </span>
+          )}
+          {avgRating > 0 && (
+            <span className={cn('inline-flex items-center gap-1.5 font-semibold', a.head)}>
+              <Star className={cn('w-4 h-4', a.statVal)} aria-hidden />
+              {avgRating.toFixed(1)}
+            </span>
+          )}
+          <span className={cn('inline-flex items-center gap-1.5 font-semibold', a.head)}>
+            <Award className={cn('w-4 h-4', a.statVal)} aria-hidden />
+            {reviewedCount}/{totalAttended} {t('αξιολογήσεις', 'reviews')}
+          </span>
         </Card>
-        <Card className={cn("p-3.5 text-center border", a.statBg)}>
-          <Star className={cn("w-4 h-4 mx-auto mb-1", a.statVal)} />
-          <p className={cn(APP_TYPO.statValue, a.head)}>{avgRating.toFixed(1)}</p>
-          <p className={cn(APP_TYPO.sectionLabel, a.muted)}>{t('Μ.Ο. Βαθμολογία', 'Avg Rating')}</p>
-        </Card>
-        <Card className={cn("p-3.5 text-center border", a.statBg)}>
-          <Users className={cn("w-4 h-4 mx-auto mb-1", a.statVal)} />
-          <p className={cn(APP_TYPO.statValue, a.head)}>{peopleMet}</p>
-          <p className={cn(APP_TYPO.sectionLabel, a.muted)}>{t('Άτομα', 'People Met')}</p>
-        </Card>
-        <Card className={cn("p-3.5 text-center border", a.statBg)}>
-          <Award className={cn("w-4 h-4 mx-auto mb-1", a.statVal)} />
-          <p className={cn(APP_TYPO.statValue, a.head)}>{reviewedCount}/{totalAttended}</p>
-          <p className={cn(APP_TYPO.sectionLabel, a.muted)}>{t('Αξιολογήσεις', 'Reviews')}</p>
-        </Card>
-      </div>
+      )}
 
       {/* Search + Tabs */}
       <div className="flex flex-col sm:flex-row gap-3">
@@ -160,7 +169,7 @@ export default function HistoryPageContent() {
       >
       {pastEvents.length > 0 ? (
         <div className="space-y-3">
-          {pastEvents.map((event) => (
+          {pastEvents.slice(0, listLimit).map((event) => (
             <Card
               key={event.id}
               className={cn("p-4 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-cyan-500", a.cardHover)}
@@ -180,30 +189,29 @@ export default function HistoryPageContent() {
               }
             >
               <div className="flex gap-4">
-                <img
-                  referrerPolicy="no-referrer"
-                  src={event.imageUrl}
-                  alt={event.title}
-                  className={cn("w-12 h-12 rounded-2xl object-cover shrink-0 shadow-soft", a.isDark && "opacity-90")}
-                />
+                <EventCoverImg event={event} loading="lazy" className={cn('w-12 h-12 rounded-2xl object-cover shrink-0 shadow-soft', a.isDark && 'opacity-90')} />
                 <div className="flex-1 min-w-0">
                   <h3 className={cn(APP_TYPO.rowTitle, 'truncate', a.head)}>{event.title}</h3>
                   <p className={cn("card-meta mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5", a.sub)}>
-                    <span className="capitalize">{event.category}</span>
+                    <span>{categoryLabel(event.category)}</span>
                     <span aria-hidden className="opacity-40">·</span>
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="w-3 h-3 shrink-0 opacity-70" aria-hidden />
-                      {format(parseISO(event.date), 'dd MMM yyyy', { locale: dateFnsLocale(language) })}
+                      {formatPlanWhen(event.date, event.time, language)}
                     </span>
                     <span aria-hidden className="opacity-40">·</span>
                     <span className="inline-flex items-center gap-1 min-w-0">
                       <MapPin className="w-3 h-3 shrink-0 opacity-70" aria-hidden />
-                      <span className="truncate">{event.locationArea}</span>
+                      <span className="truncate">{formatLocationArea(event.locationArea, language)}</span>
                     </span>
                     {feedbackSubmitted[event.id] && (
                       <>
                         <span aria-hidden className="opacity-40">·</span>
-                        <span className="inline-flex items-center gap-0.5" aria-label={t('Αξιολόγηση', 'Rating')}>
+                        <span
+                          role="img"
+                          className="inline-flex items-center gap-0.5"
+                          aria-label={t(`Αξιολόγηση ${feedbackSubmitted[event.id].overallRating} από 5`, `Rated ${feedbackSubmitted[event.id].overallRating} of 5`)}
+                        >
                           {Array.from({ length: feedbackSubmitted[event.id].overallRating }).map((_, s) => (
                             <Star key={s} className="w-2.5 h-2.5 text-amber-500 fill-amber-500" aria-hidden />
                           ))}
@@ -226,10 +234,22 @@ export default function HistoryPageContent() {
               </div>
             </Card>
           ))}
+          {pastEvents.length > listLimit && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => setListLimit((n) => n + 12)}
+                className="min-h-8 rounded-full border border-border bg-surface-raised px-4 text-xs font-bold text-ink hover:border-border-strong"
+              >
+                {t(`Περισσότερες εκδηλώσεις (${pastEvents.length - listLimit})`, `More events (${pastEvents.length - listLimit})`)}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <EmptyState
           icon={HistoryIcon}
+          character="explorer"
           title={
             search
               ? t('Κανένα αποτέλεσμα', 'No results')
@@ -239,33 +259,16 @@ export default function HistoryPageContent() {
                   ? t('Καμία αξιολογημένη εκδήλωση ακόμα', 'No reviewed events yet')
                   : t('Δεν υπάρχει ιστορικό ακόμα', 'No history yet')
           }
-          description={
-            search
-              ? t('Δοκιμάστε διαφορετική αναζήτηση.', 'Try a different search.')
-              : tab === 'pending'
-                ? t('Όταν ολοκληρώσετε μια εκδήλωση, οι αξιολογήσεις θα εμφανίζονται εδώ.', 'When you finish an event, reviews waiting for you will show up here.')
-                : tab === 'reviewed'
-                  ? t('Οι αξιολογήσεις που υποβάλλετε θα εμφανίζονται σε αυτή την καρτέλα.', 'Reviews you submit will appear in this tab.')
-                  : t('Οι εκδηλώσεις που θα παρακολουθήσετε θα εμφανίζονται εδώ.', 'Events you attend will appear here.')
-          }
           actionLabel={
             search
               ? t('Καθαρισμός', 'Clear')
-              : tab === 'pending'
-                ? t('Προβολή όλων', 'View all')
-                : tab === 'reviewed'
-                  ? t('Εξερεύνηση', 'Explore')
-                  : t('Εξερεύνηση', 'Explore')
+              : t('Ανακάλυψη', 'Discover')
           }
           onAction={
             search
               ? () => setSearch('')
-              : tab === 'pending'
-                ? () => setTab('all')
-                : () => navigate('/')
+              : () => navigate('/')
           }
-          askAi
-          askPrompt={t('Άνοιξε την εκκρεμή αξιολόγηση', 'Open my pending review')}
         />
       )}
       </ResourceStateGate>

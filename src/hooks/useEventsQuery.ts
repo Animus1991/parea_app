@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useStore } from '../store';
 import { queryKeys } from '../lib/queryClient';
 import { api } from '../lib/apiClient';
+import { mergeNotificationLists } from '../lib/notificationsUtil';
+import { isLiveCatalogEvent } from '../lib/eventDisplay';
 import type { Event } from '../types';
 import type { AppNotification } from '../data/mockNotifications';
 
@@ -31,8 +34,9 @@ export function useEventsQuery() {
       try {
         const res = await api.get<EventsApiResponse>('/api/events');
         if (res.events?.length) {
+          // Keep mini outings / user-created events the public catalog omits.
           hydrateEventsFromApi(res.events);
-          return res.events;
+          return useStore.getState().events;
         }
         return useStore.getState().events;
       } catch (err) {
@@ -51,7 +55,10 @@ export function useEventsQuery() {
 /** Normalized loading / error / data for list pages that depend on events. */
 export function useEventsResource() {
   const query = useEventsQuery();
-  const events = query.data ?? [];
+  const events = useMemo(
+    () => (query.data ?? []).filter(isLiveCatalogEvent),
+    [query.data],
+  );
   return {
     events,
     isLoading: query.isPending && events.length === 0,
@@ -85,7 +92,11 @@ export function useNotificationsQuery() {
 
 export function useNotificationsResource() {
   const query = useNotificationsQuery();
-  const notifications = query.data ?? [];
+  const storeNotifications = useStore((s) => s.notifications);
+  const notifications = useMemo(
+    () => mergeNotificationLists(query.data ?? [], storeNotifications),
+    [query.data, storeNotifications],
+  );
   return {
     notifications,
     isLoading: query.isPending && notifications.length === 0,

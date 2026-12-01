@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Users, Shield, Flag, EyeOff, Bookmark } from 'lucide-react';
+import { Users, Flag, EyeOff, Bookmark } from 'lucide-react';
 import { toast } from 'sonner';
 import { plansFormingMatchReason } from '../../lib/plansFormingUtils';
 import { useLanguage } from '../../lib/i18n';
@@ -10,6 +10,7 @@ import { cn } from '../../lib/utils';
 import { CardInterestLine } from '../common/CardInterestLine';
 import type { CompanyRequest } from '../../types/companyRequest';
 import type { Event, User } from '../../types';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
 
 export function CompanyRequestCard({
   request,
@@ -32,7 +33,7 @@ export function CompanyRequestCard({
   onReport?: () => void;
   onSave?: () => void;
 }) {
-  const { t, tu } = useLanguage();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const currentUser = useStore((s) => s.currentUser);
   const prefs = useStore((s) => s.companyRequestPreferences);
@@ -60,12 +61,9 @@ export function CompanyRequestCard({
     <article className={cn('nakamas-card rounded-2xl border p-3', shell, compact && 'p-2.5')}>
       <div className="flex gap-2.5">
         {projection.showPhoto && seeker.photoUrl ? (
-          <img
-            src={seeker.photoUrl}
-            alt=""
-            className="w-10 h-10 rounded-xl object-cover shrink-0"
-            referrerPolicy="no-referrer"
-          />
+          <span className="flex w-10 h-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-accent-soft text-xs font-bold text-ink">
+            <PhotoOrInitials src={seeker.photoUrl} name={projection.displayName || ""} imgClassName="h-full w-full object-cover" />
+          </span>
         ) : (
           <div
             className={cn(
@@ -77,8 +75,8 @@ export function CompanyRequestCard({
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <p className={cn('card-badge font-bold uppercase tracking-wide', darkSurface ? 'text-cyan-400' : 'text-cyan-700')}>
-            {tu('Βρες Nakamas', 'Find Nakamas')}
+          <p className={cn('card-badge font-bold tracking-wide', darkSurface ? 'text-cyan-400' : 'text-cyan-700')}>
+            {t('Βρες Nakamas', 'Find Nakamas')}
           </p>
           <p className={cn('card-heading font-bold truncate', darkSurface ? 'text-white' : 'text-gray-900')}>
             {title}
@@ -153,10 +151,6 @@ export function CompanyRequestCard({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
-        <p className={cn('card-meta flex items-center gap-1', darkSurface ? 'text-gray-500' : 'text-gray-400')}>
-          <Shield className="w-3 h-3 shrink-0" aria-hidden />
-          {t('Όχι διαφήμιση · privacy-first', 'Not an ad · privacy-first')}
-        </p>
         {onHide && (
           <button type="button" onClick={onHide} className={cn('card-meta flex items-center gap-0.5', darkSurface ? 'text-gray-500' : 'text-gray-400')}>
             <EyeOff className="w-3 h-3" aria-hidden /> {t('Απόκρυψη', 'Hide')}
