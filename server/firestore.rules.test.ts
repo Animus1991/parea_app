@@ -363,7 +363,7 @@ describe.skipIf(!emulator)('firestore.rules', () => {
     beforeEach(async () => {
       await env.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
-        await setDoc(doc(db, 'groups/g1'), { hostId: 'alice', memberIds: ['alice', 'bob', 'carol'] });
+        await setDoc(doc(db, 'groups/g1'), { hostId: 'alice', eventId: 'e1', memberIds: ['alice', 'bob', 'carol'] });
         await setDoc(doc(db, 'groups/closed'), { hostId: 'alice', memberIds: ['alice', 'bob'], checkInClosedAt: 1 });
         await setDoc(doc(db, 'planInvites/inv1'), { groupId: 'g1', eventId: 'e1', hostId: 'alice', coverId: 'soc-teal', createdAt: 1 });
         await setDoc(doc(db, 'strikes/s1'), { userId: 'bob', kind: 'no_show', at: 1, reliabilityDelta: -15 });
@@ -411,6 +411,32 @@ describe.skipIf(!emulator)('firestore.rules', () => {
       await assertFails(setDoc(doc(as('bob'), 'planInvites/inv4'), { groupId: 'g1', eventId: 'e1', hostId: 'alice', coverId: 'soc-sand', createdAt: 1 }));
       await assertFails(updateDoc(doc(as('bob'), 'planInvites/inv1'), { coverId: 'x' }));
       await assertSucceeds(updateDoc(doc(as('alice'), 'planInvites/inv1'), { coverId: 'soc-plum' }));
+    });
+
+    it('keeps «Ξανά μαζί» marks private, limited to my own group, and matches read-only', async () => {
+      const pick = (uid: string, to: string[], extra: Record<string, unknown> = {}) => ({ uid, eventId: 'e1', groupId: 'g1', to, at: serverTimestamp(), ...extra });
+      await assertSucceeds(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['carol'])));
+      await assertSucceeds(getDoc(doc(as('bob'), 'seeAgainPicks/e1_bob')));
+      // Nobody else reads them — not even the person marked.
+      await assertFails(getDoc(doc(as('carol'), 'seeAgainPicks/e1_bob')));
+      await assertFails(getDoc(doc(as('alice', { role: 'moderator' }), 'seeAgainPicks/e1_bob')));
+      // As someone else, under another id, for a stranger, myself, or a group I am not in.
+      await assertFails(setDoc(doc(as('carol'), 'seeAgainPicks/e1_bob'), pick('bob', ['carol'])));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e9_bob'), pick('bob', ['carol'])));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['eve'])));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['bob'])));
+      await assertFails(setDoc(doc(as('eve'), 'seeAgainPicks/e1_eve'), pick('eve', ['bob'])));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['carol'], { at: 1 })));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['carol'], { note: 'x' })));
+      // Guests (anonymous sign-in) cannot mark anyone.
+      await assertFails(setDoc(doc(as('carol', { firebase: { sign_in_provider: 'anonymous' } }), 'seeAgainPicks/e1_carol'), pick('carol', ['bob'])));
+      // Matches: the two people read them; nobody writes them from a client.
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'seeAgainMatches/e1:bob:carol'), { eventId: 'e1', members: ['bob', 'carol'], at: 1 });
+      });
+      await assertSucceeds(getDoc(doc(as('carol'), 'seeAgainMatches/e1:bob:carol')));
+      await assertFails(getDoc(doc(as('alice'), 'seeAgainMatches/e1:bob:carol')));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainMatches/e1:alice:bob'), { eventId: 'e1', members: ['alice', 'bob'], at: 1 }));
     });
 
     it('allows one appeal by the person concerned and decisions by moderators only', async () => {

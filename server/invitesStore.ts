@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { runtimeDir } from './runtimeDir.ts';
 
 export const INVITE_ID_PATTERN = /^[A-Za-z0-9_-]{3,64}$/;
 export const MAX_RESPONSES_PER_INVITE = 100;
@@ -35,7 +36,7 @@ export interface StoredResponse {
   at: string;
 }
 
-export function openInvitesDb(file = path.join(process.cwd(), 'data', 'runtime', 'invites.db')): DatabaseSync {
+export function openInvitesDb(file = path.join(runtimeDir(), 'invites.db')): DatabaseSync {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`

@@ -171,11 +171,12 @@ describe('«Ξανά μαζί» — mutual only (Φ28)', () => {
     expect(useStore.getState().seeAgainCandidates('e4').map((u) => u.id)).not.toContain('u3');
   });
 
-  it('reveals only mutual marks; a mutual stranger becomes a Nakama and the pending request settles', () => {
+  it('reveals only mutual marks; a mutual stranger becomes a Nakama and the pending request settles', async () => {
     const before = useStore.getState().notifications.length;
-    const res = useStore.getState().pickSeeAgain('e4', ['u4', 'u3', 'not-there']);
+    const res = await useStore.getState().pickSeeAgain('e4', ['u4', 'u3', 'not-there']);
     // Elena marked Alex too (seed); Nikos did not — and is never told.
-    expect(res).toEqual({ mutual: ['u4'], connected: ['u4'] });
+    // No API in unit tests: the demo matches on this device, and says so.
+    expect(res).toEqual({ mutual: ['u4'], connected: ['u4'], where: 'device' });
     const st = useStore.getState();
     expect(st.users.find((u) => u.id === 'u1')!.connections).toContain('u4');
     expect(st.users.find((u) => u.id === 'u4')!.connections).toContain('u1');
@@ -184,14 +185,29 @@ describe('«Ξανά μαζί» — mutual only (Φ28)', () => {
     expect(st.mySeeAgainPicks('e4').sort()).toEqual(['u3', 'u4']);
     expect(st.notifications.length).toBe(before + 1);
     // Saving again does not announce the same match twice.
-    useStore.getState().pickSeeAgain('e4', ['u4']);
+    await useStore.getState().pickSeeAgain('e4', ['u4']);
     expect(useStore.getState().notifications.length).toBe(before + 1);
     expect(useStore.getState().mySeeAgainPicks('e4')).toEqual(['u4']);
   });
 
-  it('a mutual mark between people already connected is a nudge, not a new connection', () => {
-    const res = useStore.getState().pickSeeAgain('e5', ['u2']);
-    expect(res).toEqual({ mutual: ['u2'], connected: [] });
+  it('a mutual mark between people already connected is a nudge, not a new connection', async () => {
+    const res = await useStore.getState().pickSeeAgain('e5', ['u2']);
+    expect(res).toEqual({ mutual: ['u2'], connected: [], where: 'device' });
+  });
+
+  it('applies server matches once: connects strangers, ignores blocked people and repeats', () => {
+    const before = useStore.getState().notifications.length;
+    const at = new Date().toISOString();
+    const first = useStore.getState().applySeeAgainMatches([{ eventId: 'e4', userId: 'u4', at }]);
+    expect(first).toEqual(['u4']);
+    expect(useStore.getState().currentUser!.connections).toContain('u4');
+    // The same match again (next poll) is silent.
+    expect(useStore.getState().applySeeAgainMatches([{ eventId: 'e4', userId: 'u4', at }])).toEqual([]);
+    expect(useStore.getState().notifications.length).toBe(before + 1);
+    // Someone I blocked never surfaces, even if the server says so.
+    useStore.getState().blockUser('u3');
+    expect(useStore.getState().applySeeAgainMatches([{ eventId: 'e4', userId: 'u3', at }])).toEqual([]);
+    expect(useStore.getState().notifications.length).toBe(before + 1);
   });
 
   it('rejects new groups on a cancelled outing and keeps it off the join quota', () => {

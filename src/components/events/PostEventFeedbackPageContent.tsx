@@ -15,6 +15,7 @@ import { PersonAvatar } from '../wall/PersonAvatar';
 import { formatLocationArea } from '../../lib/eventDisplay';
 import { formatPlanWhen } from '../../lib/dateLocale';
 import { EventCoverImg } from '../common/EventCoverImg';
+import type { SeeAgainResult } from '../../store/outingsSlice';
 
 const COMMENT_MAX = 280;
 
@@ -46,7 +47,8 @@ export default function PostEventFeedbackPageContent() {
   const users = useStore((s) => s.users);
   const candidates = useMemo(() => (eventId ? seeAgainCandidates(eventId) : []), [eventId, seeAgainCandidates]);
   const [seeAgain, setSeeAgain] = useState<string[]>(() => (eventId ? mySeeAgainPicks(eventId) : []));
-  const [matches, setMatches] = useState<{ mutual: string[]; connected: string[] }>({ mutual: [], connected: [] });
+  const [matches, setMatches] = useState<SeeAgainResult>({ mutual: [], connected: [], where: 'server' });
+  const [sending, setSending] = useState(false);
   const mutualNames = matches.mutual
     .map((id) => users.find((user) => user.id === id)?.name.split(' ')[0])
     .filter(Boolean)
@@ -55,8 +57,8 @@ export default function PostEventFeedbackPageContent() {
 
   const eventDateLabel = event?.date ? formatPlanWhen(event.date, event.time, language) : null;
 
-  const handleSubmit = () => {
-    if (!eventId || !event || !mood) return;
+  const handleSubmit = async () => {
+    if (!eventId || !event || !mood || sending) return;
     const overallRating = starsForMood(mood);
     const payload: FeedbackData = {
       eventId,
@@ -68,7 +70,15 @@ export default function PostEventFeedbackPageContent() {
       wouldGoAgain,
     };
     submitFeedback(payload);
-    if (candidates.length > 0) setMatches(pickSeeAgain(eventId, seeAgain));
+    if (candidates.length > 0) {
+      // The server answers within a few seconds; the button says it is sending.
+      setSending(true);
+      try {
+        setMatches(await pickSeeAgain(eventId, seeAgain));
+      } finally {
+        setSending(false);
+      }
+    }
     setDone(true);
   };
 
@@ -169,9 +179,11 @@ export default function PostEventFeedbackPageContent() {
             </div>
           ) : (
             <p className={cn('text-sm font-medium max-w-sm mx-auto mb-5 leading-relaxed', p.sub)}>
-              {seeAgain.length > 0
-                ? t('Αν το θέλουν κι εκείνοι, θα το μάθετε και οι δύο.', 'If they want it too, you will both know.')
-                : t('Αυτό ήταν όλο.', 'That’s all.')}
+              {seeAgain.length === 0
+                ? t('Αυτό ήταν όλο.', 'That’s all.')
+                : matches.where === 'server'
+                  ? t('Αν το θέλουν κι εκείνοι, θα το μάθετε και οι δύο — ακόμα κι αν το πουν αργότερα.', 'If they want it too, you will both know — even if they say so later.')
+                  : t('Η επιλογή σου έμεινε σε αυτή τη συσκευή: εδώ δεν υπάρχει σύνδεση με τον server.', 'Your choice stayed on this device: there is no server connection here.')}
             </p>
           )}
           <Button
@@ -328,10 +340,11 @@ export default function PostEventFeedbackPageContent() {
             <Button
               className="w-full"
               variant={p.isAB ? 'primary' : 'gradient'}
-              onClick={handleSubmit}
-              disabled={!mood}
+              onClick={() => void handleSubmit()}
+              disabled={!mood || sending}
+              aria-busy={sending || undefined}
             >
-              {t('Αποστολή', 'Send')}
+              {sending ? t('Αποστολή…', 'Sending…') : t('Αποστολή', 'Send')}
             </Button>
           </div>
         </div>

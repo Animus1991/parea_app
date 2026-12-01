@@ -2406,6 +2406,7 @@ export const useStore = create<AppState>()(
         followedOrganizerIds: state.followedOrganizerIds,
         govWalletInterest: state.govWalletInterest,
         seeAgainPicks: state.seeAgainPicks,
+        seeAgainAnnounced: state.seeAgainAnnounced,
       }),
       merge: (persisted, current) => {
         const p = persisted as Record<string, unknown> | undefined;
@@ -2510,6 +2511,9 @@ export const useStore = create<AppState>()(
           followedOrganizerIds: Array.isArray(p.followedOrganizerIds) ? (p.followedOrganizerIds as string[]) : [],
           govWalletInterest: Boolean(p.govWalletInterest),
           seeAgainPicks: Array.isArray(p.seeAgainPicks) ? (p.seeAgainPicks as typeof current.seeAgainPicks) : current.seeAgainPicks,
+          seeAgainAnnounced: Array.isArray(p.seeAgainAnnounced)
+            ? (p.seeAgainAnnounced as unknown[]).filter((k): k is string => typeof k === 'string').slice(-500)
+            : current.seeAgainAnnounced,
         };
       },
     },

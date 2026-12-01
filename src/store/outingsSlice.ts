@@ -35,6 +35,8 @@ import { MINI_OUTING_COVERS } from '../lib/eventCover';
 import { placeForArea } from '../lib/miniOutings';
 import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOutings';
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
+import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
+import { matchKey, mutualAmong, type SeeAgainMatch } from '../lib/seeAgainCore';
 
 /** Check-in opens 2 h before the start and closes 6 h after it (demo mode: always open). */
 export const CHECKIN_OPENS_BEFORE_MS = 2 * 3_600_000;
@@ -81,7 +83,10 @@ export interface OutingsSlice {
   followedOrganizerIds: string[];
   /** «Ενημέρωσέ με» for Gov.gr Wallet — interest only, nothing else is stored. */
   govWalletInterest: boolean;
-  /** «Ξανά μαζί» marks: mine plus (in the demo) other devices' — never shown unless mutual. */
+  /**
+   * «Ξανά μαζί» marks. With a server: mine only (the server keeps everyone's
+   * and returns matches). In the demo: mine plus seeded marks of others.
+   */
   seeAgainPicks: SeeAgainPick[];
 
   canJoinGroup: (groupId: string) => JoinGate;
@@ -117,10 +122,28 @@ export interface OutingsSlice {
   /** My marks for this outing (private). */
   mySeeAgainPicks: (eventId: string) => string[];
   /**
-   * Save my private «Ξανά μαζί» marks for an outing. Returns the people who
-   * also marked me (mutual); strangers who match become Nakamas — both chose it.
+   * Save my private «Ξανά μαζί» marks for an outing. The server decides who
+   * matched (nobody's marks ever reach another device); without a server the
+   * demo matches on this device. Strangers who match become Nakamas — both
+   * chose it.
    */
-  pickSeeAgain: (eventId: string, userIds: string[]) => { mutual: string[]; connected: string[] };
+  pickSeeAgain: (eventId: string, userIds: string[]) => Promise<SeeAgainResult>;
+  /** Matches already announced (match keys), so each is told once. */
+  seeAgainAnnounced: string[];
+  /**
+   * Apply matches learned from the server (or the demo): connect, settle
+   * pending requests, notify once. Returns the people newly connected.
+   */
+  applySeeAgainMatches: (matches: SeeAgainMatch[]) => string[];
+  /** Ask the server for matches made on other devices (e.g. they answered later). */
+  syncSeeAgainMatches: () => Promise<number>;
+}
+
+export interface SeeAgainResult {
+  mutual: string[];
+  connected: string[];
+  /** 'server': matched for real across devices; 'device': this device only (no API). */
+  where: 'server' | 'device';
 }
 
 /** The parts of the main store this slice reads and writes. */
@@ -147,6 +170,7 @@ export function outingsSeedData() {
     followedOrganizerIds: [] as string[],
     govWalletInterest: false,
     seeAgainPicks: mockSeeAgainPicks.map((p) => ({ ...p })),
+    seeAgainAnnounced: [] as string[],
   };
 }
 
@@ -814,20 +838,36 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       return me ? get().seeAgainPicks.filter((p) => p.fromUserId === me.id && p.eventId === eventId).map((p) => p.toUserId) : [];
     },
 
-    pickSeeAgain: (eventId, userIds) => {
+    pickSeeAgain: async (eventId, userIds) => {
+      const me = get().currentUser;
+      if (!me) return { mutual: [], connected: [], where: 'device' };
+      const allowed = new Set(get().seeAgainCandidates(eventId).map((u) => u.id));
+      const chosen = [...new Set(userIds)].filter((id) => allowed.has(id) && id !== me.id);
+      const at = new Date().toISOString();
+      // The app keeps its own copy of what I picked (the server never returns picks).
+      set((st) => ({
+        seeAgainPicks: [
+          ...st.seeAgainPicks.filter((p) => !(p.fromUserId === me.id && p.eventId === eventId)),
+          ...chosen.map((toUserId) => ({ fromUserId: me.id, toUserId, eventId, at })),
+        ],
+      }));
+      const server = await submitSeeAgainPicks(eventId, me.id, chosen);
+      const mutual = server ? server.mutual : mutualAmong(get().seeAgainPicks, eventId, me.id, chosen);
+      const connected = get().applySeeAgainMatches(mutual.map((userId) => ({ eventId, userId, at })));
+      return { mutual, connected, where: server ? 'server' : 'device' };
+    },
+
+    applySeeAgainMatches: (matches) => {
       const s = get();
       const me = s.currentUser;
-      if (!me) return { mutual: [], connected: [] };
-      const allowed = new Set(get().seeAgainCandidates(eventId).map((u) => u.id));
-      const chosen = [...new Set(userIds)].filter((id) => allowed.has(id));
-      const at = new Date().toISOString();
-      const mine = chosen.map((toUserId) => ({ fromUserId: me.id, toUserId, eventId, at }));
-      const mutual = chosen.filter((id) => s.seeAgainPicks.some((p) => p.fromUserId === id && p.toUserId === me.id && p.eventId === eventId));
-      const isConnected = (a: User | undefined, b: string) => Boolean(a?.connections?.includes(b));
-      const connected = mutual.filter((id) => !isConnected(s.users.find((u) => u.id === me.id) ?? me, id));
-      const alreadyMatched = new Set(
-        s.seeAgainPicks.filter((p) => p.fromUserId === me.id && p.eventId === eventId).map((p) => p.toUserId),
+      if (!me) return [];
+      const announced = new Set(s.seeAgainAnnounced);
+      const fresh = matches.filter(
+        (m) => m.userId !== me.id && !announced.has(matchKey(m.eventId, me.id, m.userId)) && !s.blockedUserIds.includes(m.userId),
       );
+      if (fresh.length === 0) return [];
+      const self = s.users.find((u) => u.id === me.id) ?? me;
+      const connected = [...new Set(fresh.map((m) => m.userId))].filter((id) => !self.connections?.includes(id));
 
       set((st) => {
         let people = { users: st.users, currentUser: st.currentUser };
@@ -838,7 +878,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         }
         return {
           ...people,
-          seeAgainPicks: [...st.seeAgainPicks.filter((p) => !(p.fromUserId === me.id && p.eventId === eventId)), ...mine],
+          seeAgainAnnounced: [...st.seeAgainAnnounced, ...fresh.map((m) => matchKey(m.eventId, me.id, m.userId))].slice(-500),
           connectionRequests: st.connectionRequests.map((r) =>
             r.status === 'pending' && connected.some((id) => (r.fromUserId === id && r.toUserId === me.id) || (r.fromUserId === me.id && r.toUserId === id))
               ? { ...r, status: 'accepted' as const }
@@ -847,27 +887,36 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         };
       });
 
-      const event = s.events.find((e) => e.id === eventId);
-      for (const id of mutual) {
-        if (alreadyMatched.has(id)) continue; // a match is announced once
-        const name = (s.users.find((u) => u.id === id)?.name ?? '').split(' ')[0];
-        const isNew = connected.includes(id);
+      for (const m of fresh) {
+        const name = (s.users.find((u) => u.id === m.userId)?.name ?? '').split(' ')[0] || '—';
+        const title = s.events.find((e) => e.id === m.eventId)?.title ?? '';
+        const isNew = connected.includes(m.userId);
         get().addNotification({
           type: 'connection',
           messageGr: isNew
             ? `Ξανά μαζί: εσύ και ο/η ${name} θέλετε να ξαναβγείτε — είστε πλέον Nakamas.`
-            : `Ξανά μαζί: και ο/η ${name} θέλει να ξαναβγείτε μετά το «${event?.title ?? ''}».`,
+            : `Ξανά μαζί: και ο/η ${name} θέλει να ξαναβγείτε μετά το «${title}».`,
           messageEn: isNew
             ? `Again together: you and ${name} both want to meet again — you are now Nakamas.`
-            : `Again together: ${name} would like to meet again too, after «${event?.title ?? ''}».`,
+            : `Again together: ${name} would like to meet again too, after «${title}».`,
           timeGr: 'μόλις τώρα',
           timeEn: 'just now',
           read: false,
-          eventId,
+          eventId: m.eventId,
           forUserId: me.id,
         });
       }
-      return { mutual, connected };
+      return connected;
+    },
+
+    syncSeeAgainMatches: async () => {
+      const me = get().currentUser;
+      if (!me) return 0;
+      const matches = await fetchSeeAgainMatches(me.id);
+      if (!matches || get().currentUser?.id !== me.id) return 0;
+      const before = get().seeAgainAnnounced.length;
+      get().applySeeAgainMatches(matches);
+      return get().seeAgainAnnounced.length - before;
     },
   };
 }

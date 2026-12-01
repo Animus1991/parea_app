@@ -37,6 +37,7 @@ const PlansFormingSidebar = lazy(() => import('../buddySeek/PlansFormingSidebar'
 import { DESKTOP_DOCK_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useWallUnreadCount } from '../../hooks/useWallUnreadCount';
 import { useLiveCatalogDates } from '../../hooks/useLiveCatalogDates';
+import { useSeeAgainSync } from '../../hooks/useSeeAgainSync';
 import { useEnsurePendingFeedbackNotification } from '../../hooks/useEnsurePendingFeedbackNotification';
 import { useConditionsAlerts } from '../../hooks/useConditionsAlerts';
 import { useNotificationsToggle } from '../../hooks/useNotificationsToggle';
@@ -491,6 +492,7 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
 // ─────────────────────────────────────────────
 export function AppShell({ children }: { children: ReactNode }) {
   useLiveCatalogDates();
+  useSeeAgainSync();
   useEnsurePendingFeedbackNotification();
   // Weather heads-up for your own plans in the next 48 hours, in the bell.
   useConditionsAlerts();

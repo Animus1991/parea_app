@@ -454,6 +454,33 @@ service cloud.firestore {
       }
     }
 
+    // «Ξανά μαζί»: a person's marks after an outing. Private to their author —
+    // nobody else can ever read them. Only people from the author's own group
+    // for that event can be marked, at most 12. A Cloud Function
+    // (functions/src/seeAgain.ts) compares marks and writes seeAgainMatches,
+    // which only the two people concerned can read.
+    match /seeAgainPicks/{pickId} {
+      allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if signedIn()
+        && request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'anonymous'
+        && request.resource.data.keys().hasOnly(['uid', 'eventId', 'groupId', 'to', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && pickId == request.resource.data.eventId + '_' + request.auth.uid
+        && request.resource.data.groupId is string
+        && get(groupPath(request.resource.data.groupId)).data.eventId == request.resource.data.eventId
+        && request.auth.uid in get(groupPath(request.resource.data.groupId)).data.memberIds
+        && request.resource.data.to is list
+        && request.resource.data.to.size() <= 12
+        && !(request.auth.uid in request.resource.data.to)
+        && request.resource.data.to.hasOnly(get(groupPath(request.resource.data.groupId)).data.memberIds)
+        && request.resource.data.at == request.time;
+    }
+
+    match /seeAgainMatches/{matchId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow write: if false;
+    }
+
     match /strikes/{strikeId} {
       allow read: if signedIn() && (resource.data.userId == request.auth.uid || isModerator());
       allow create, delete: if false;

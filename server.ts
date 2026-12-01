@@ -33,6 +33,7 @@ import {
   upsertInvite,
   validHostKey,
 } from './server/invitesStore.ts';
+import { listMatches, openSeeAgainDb, sanitizePicks, submitPicks, validSeeAgainId } from './server/seeAgainStore.ts';
 import {
   EVENT_ID_PATTERN,
   RateLimiter,
@@ -133,7 +134,7 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Invite-Key');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Invite-Key, X-Demo-User');
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
@@ -269,6 +270,42 @@ async function startServer() {
     if (result === 'forbidden') return res.status(403).json({ error: 'Not your invite' });
     res.setHeader('Cache-Control', 'no-store');
     res.json({ responses: result });
+  });
+
+  // «Ξανά μαζί» — picks stay on the server; only mutual matches come back.
+  // Identity: a verified (non-guest) Firebase user. Without Firebase, local
+  // development accepts the demo id the app declares; production refuses it
+  // unless ALLOW_DEMO_IDENTITY=true (a public demo), because anyone could
+  // claim to be anyone and so create matches between two other people.
+  const seeAgainDb = openSeeAgainDb();
+  const seeAgainLimiter = new RateLimiter(30, 60_000);
+  const demoIdentityAllowed = AUTH.mode === 'off' && (!IS_PRODUCTION || process.env.ALLOW_DEMO_IDENTITY === 'true');
+  const actorId = (req: express.Request, res: express.Response): string | null => {
+    const user = currentUser(res);
+    if (user) return user.anonymous ? null : user.uid;
+    const declared = req.get('X-Demo-User');
+    return demoIdentityAllowed && validSeeAgainId(declared) ? declared : null;
+  };
+
+  app.post('/api/see-again/:eventId', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const eventId = String(req.params.eventId);
+    const me = actorId(req, res);
+    if (!me) return res.status(401).json({ error: 'Sign-in required' });
+    if (!validSeeAgainId(eventId)) return res.status(400).json({ error: 'Invalid event' });
+    // Per person, so nobody can probe by sending many pick lists in a row.
+    if (seeAgainLimiter.hit(`sa:${me}`) !== null) return res.status(429).json({ error: 'Rate limit exceeded' });
+    const to = sanitizePicks(me, (req.body as { to?: unknown } | undefined)?.to);
+    if (!to) return res.status(400).json({ error: 'Invalid picks' });
+    res.json(submitPicks(seeAgainDb, eventId, me, to));
+  });
+
+  app.get('/api/see-again/matches', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const me = actorId(req, res);
+    if (!me) return res.status(401).json({ error: 'Sign-in required' });
+    if (limited(inviteReadLimiter, req, res)) return;
+    res.json({ matches: listMatches(seeAgainDb, me) });
   });
 
   // Φ27 — live organizer calendar (Luma, adapted): calendar apps poll this
