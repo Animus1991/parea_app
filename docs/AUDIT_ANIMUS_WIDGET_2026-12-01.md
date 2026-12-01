@@ -1,6 +1,8 @@
 # Εξονυχιστικός έλεγχος — άκρη Animus widget (1/12/2026)
 
-Αντικείμενο: το πιο επικαιροποιημένο branch του [Animus1991/parea_app](https://github.com/Animus1991/parea_app.git) (`ccr-4a44ddef-fgcwnr` @ `5bf3684`, working tree καθαρό) μέσα στο fork `tasoasteritopeleven/parea_app`, χωρίς παράλειψη.
+Follow-up (ίδια μέρα, 19:18 Europe/Athens): η άκρη κινήθηκε σε `ccr-4a44ddef-fgcwnr` @ `8d86f79`. Merge στο `cursor/merge-animus-widget-2581` ως `4e006e2` (PR #18). Πέντε νέα commits: μετάθεση/διαθεσιμότητα, βροχή στην αφετηρία + καμπανάκι, `/api/forecast`, chip πρόγνωσης στις κάρτες, carousel + chip στη σελίδα εκδήλωσης. Καμία νεότερη άκρη σε άλλο branch.
+
+Αντικείμενο (πρώτο πέρασμα): το πιο επικαιροποιημένο branch του [Animus1991/parea_app](https://github.com/Animus1991/parea_app.git) (`ccr-4a44ddef-fgcwnr` @ `5bf3684`, working tree καθαρό) μέσα στο fork `tasoasteritopeleven/parea_app`, χωρίς παράλειψη.
 
 ## 1. Ποιο είναι το «πιο επικαιροποιημένο»
 
