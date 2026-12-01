@@ -26,6 +26,8 @@ import { LookingForCompanyPanel } from '../buddySeek/LookingForCompanyPanel';
 import { AppSelect } from '../common/AppSelect';
 import { computeMatchScore } from '../../lib/matching';
 import { NakamasGoing } from '../outings/NakamasGoing';
+import { EventConditionsSection } from '../conditions/EventConditionsSection';
+import { RelatedEventsCarousel } from '../conditions/RelatedEventsCarousel';
 import { HikeRouteCard } from '../outings/HikeRouteCard';
 import { isDarkTheme } from '../../lib/themes';
 import { cn } from '../../lib/utils';
@@ -215,6 +217,8 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
              <EventDetailSafetySection event={event} accent={accent} darkSurface={panelDark} />
              <EventDetailAdventureSection event={event} accent={accent} darkSurface={panelDark} />
           </section>
+          {/* Weather at the event's hour, the trip, who is going; better dates when it falls through. */}
+          <EventConditionsSection event={event} />
           {/* Φ27 — hiking route: numbers for everyone, start point for confirmed members. */}
           {event.route && (
             <HikeRouteCard
@@ -358,6 +362,9 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
           </div>
         </div>
       </div>
+
+      {/* Other events that do not clash with this one or with your plans. */}
+      <RelatedEventsCarousel event={event} />
 
       {/* Mobile Sticky CTA — primary: Find Nakamas (gated). It sits on top of the
           bottom navigation (it used to cover it, so the nav could not be tapped). */}

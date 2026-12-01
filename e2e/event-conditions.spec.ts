@@ -1,0 +1,128 @@
+import { expect, test, type Page } from '@playwright/test';
+import { enterDemoGuest, expectNoSeriousAxeViolations } from './a11y-helpers';
+import { mockOpenMeteo } from './meteo-fixture';
+
+type Rainy = Record<string, { from: number; to: number; chance: number; code: number }>;
+
+async function storeEvent(page: Page, id: string): Promise<{ date: string; time: string }> {
+  return page.evaluate((eventId) => {
+    const state = JSON.parse(localStorage.getItem('nakamas-store-v1') || '{}').state || {};
+    const e = (state.events || []).find((x: { id: string }) => x.id === eventId);
+    return { date: e.date, time: e.time };
+  }, id);
+}
+
+test.describe('Before you go: weather, the trip, who is going', () => {
+  test.use({ geolocation: { latitude: 37.9755, longitude: 23.7348 }, permissions: ['geolocation'] });
+
+  test('the Home badge shows a measured temperature and opens the weather sheet', async ({ page }) => {
+    await mockOpenMeteo(page);
+    await enterDemoGuest(page);
+    const badge = page.locator('[data-weather-badge]').first();
+    await expect(badge).toContainText('14°');
+    await badge.click();
+    const sheet = page.getByRole('dialog', { name: 'Καιρός' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('region', { name: 'Επόμενες ώρες' }).or(sheet.locator('section[aria-label="Επόμενες ώρες"]'))).toBeVisible();
+    await expect(sheet).toContainText('Πηγή: Open-Meteo');
+    await expectNoSeriousAxeViolations(page);
+    // Local weather only after the person allows it.
+    await sheet.getByRole('button', { name: 'Χρήση της τοποθεσίας μου' }).click();
+    await expect(sheet).toContainText('Κοντά σου');
+    await expect(sheet).toContainText('η τοποθεσία σου μένει σε αυτή τη συσκευή');
+  });
+
+  test('without a reading the badge shows no made-up temperature', async ({ page }) => {
+    await page.route('https://api.open-meteo.com/**', (route) => route.abort());
+    await enterDemoGuest(page);
+    const badge = page.locator('[data-weather-badge]').first();
+    await expect(badge).toBeVisible();
+    await expect(badge).not.toContainText('°');
+    await badge.click();
+    await expect(page.getByRole('dialog', { name: 'Καιρός' })).toContainText('Δεν δείχνουμε εκτίμηση στη θέση του');
+  });
+
+  test('an outdoor event on a rainy day warns and offers better dates', async ({ page }) => {
+    let rainy: Rainy = {};
+    await mockOpenMeteo(page, () => rainy);
+    await enterDemoGuest(page);
+    const e10 = await storeEvent(page, 'e10'); // hike on Parnitha
+    const hour = Number(e10.time.slice(0, 2));
+    rainy = { [e10.date]: { from: hour - 2, to: hour + 4, chance: 85, code: 63 } };
+    await page.goto('/events/e10#conditions');
+    const panel = page.locator('#conditions');
+    await expect(panel).toContainText('Υπάρχει κίνδυνος να χαλάσει');
+    await expect(panel).toContainText('Βροχή 85%');
+    await expect(panel).toContainText('Αν χαλάσει ο καιρός, καλύτερες ημερομηνίες');
+    await expect(panel.locator('[data-reschedule] ol > li')).toHaveCount(3);
+  });
+
+  test('the trip time needs permission, says how it was worked out, and sends only a rounded spot', async ({ page }) => {
+    await mockOpenMeteo(page);
+    const travelUrls: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().includes('/api/travel-time')) travelUrls.push(r.url());
+    });
+    await enterDemoGuest(page);
+    await page.goto('/events/e10#conditions');
+    const panel = page.locator('#conditions');
+    await panel.getByRole('button', { name: 'Πόσο θα κάνω να πάω;' }).click();
+    await expect(panel).toContainText('φύγε');
+    await expect(panel).toContainText('το βλέπεις μόνο εσύ');
+    // No route provider in tests: the app estimates and says so.
+    await expect(panel).toContainText('εκτίμηση από την απόσταση');
+    for (const url of travelUrls) expect(url).toContain('from=37.976,23.735');
+  });
+
+  test('a cancelled plan offers new dates and puts them to the group as a poll', async ({ page }) => {
+    await mockOpenMeteo(page);
+    await enterDemoGuest(page);
+    await page.goto('/plans');
+    await expect(page.locator('#main-content')).toBeVisible();
+    await page.evaluate(() => {
+      const k = 'nakamas-store-v1';
+      const d = JSON.parse(localStorage.getItem(k) || '{}');
+      d.state.events = d.state.events.map((e: { id: string }) => (e.id === 'e21' ? { ...e, status: 'cancelled' } : e));
+      localStorage.setItem(k, JSON.stringify(d));
+    });
+    await page.route('**/api/events', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.events = json.events.map((e: { id: string }) => (e.id === 'e21' ? { ...e, status: 'cancelled' } : e));
+      await route.fulfill({ response, json });
+    });
+    await page.goto('/events/e21#conditions');
+    const panel = page.locator('#conditions');
+    await expect(panel).toContainText('Η εκδήλωση ακυρώθηκε');
+    await expect(panel).toContainText('Καλύτερες νέες ημερομηνίες');
+    await expect(panel.locator('[data-reschedule] ol > li')).toHaveCount(3);
+    await panel.getByRole('button', { name: 'Πρότεινέ τες στην παρέα' }).click();
+    await expect(page.getByText('Η ψηφοφορία μπήκε στη συνομιλία της παρέας')).toBeVisible();
+  });
+
+  test('plan cards carry the forecast chip that opens Before you go', async ({ page }) => {
+    await mockOpenMeteo(page);
+    await enterDemoGuest(page);
+    await page.goto('/plans');
+    const chip = page.locator('[data-conditions-chip]').first();
+    await expect(chip).toBeVisible();
+    await chip.click();
+    const dialog = page.getByRole('dialog', { name: 'Πριν πας' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-event-conditions]')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Άνοιγμα εκδήλωσης' })).toBeVisible();
+  });
+
+  test('the event page ends with other events that do not clash with it', async ({ page }) => {
+    await mockOpenMeteo(page);
+    await enterDemoGuest(page);
+    await page.goto('/events/e10');
+    const rail = page.locator('[data-related-events]');
+    await rail.scrollIntoViewIfNeeded();
+    const links = rail.getByRole('link');
+    expect(await links.count()).toBeGreaterThanOrEqual(2);
+    for (const href of await links.evaluateAll((els) => els.map((a) => a.getAttribute('href')))) {
+      expect(href).not.toBe('/events/e10');
+    }
+  });
+});

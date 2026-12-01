@@ -1,0 +1,77 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CloudSun } from 'lucide-react';
+import { Modal } from '../common/Modal';
+import { useLanguage } from '../../lib/i18n';
+import { cn } from '../../lib/utils';
+import { getEventDateRange } from '../../lib/eventCalendarExport';
+import { eventSetting } from '../../lib/conditions/setting';
+import { forecastAt, weatherKind, WEATHER_LABEL } from '../../lib/conditions/weather';
+import { useForecast } from '../../hooks/useConditions';
+import type { Event } from '../../types';
+import { EventConditionsPanel } from './EventConditionsPanel';
+import { WeatherIcon } from './WeatherIcon';
+
+/**
+ * Small «☀ 18°» on a plan card: the forecast for that evening at a glance. A tap
+ * opens «Πριν πας» (weather, trip, who is going) without leaving the list.
+ */
+export function EventConditionsChip({ event, className, tone = 'surface' }: { event: Event; className?: string; tone?: 'surface' | 'photo' }) {
+  const { t } = useLanguage();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const setting = eventSetting(event);
+  const { forecast } = useForecast(event.lat, event.lng);
+  if (setting === 'online' || typeof event.lat !== 'number') return null;
+  const start = getEventDateRange(event)?.start ?? null;
+  const hour = start ? forecastAt(forecast, start) : null;
+  const kind = hour ? weatherKind(hour.code) : null;
+  const label = hour && kind
+    ? t(`Πριν πας: ${hour.tempC}°, ${WEATHER_LABEL[kind].el.toLowerCase()}, βροχή ${hour.rainChance}%`, `Before you go: ${hour.tempC}°, ${WEATHER_LABEL[kind].en.toLowerCase()}, rain ${hour.rainChance}%`)
+    : t('Πριν πας: καιρός, διαδρομή, ποιοι πάνε', 'Before you go: weather, trip, who is going');
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(true);
+        }}
+        aria-label={label}
+        title={label}
+        data-conditions-chip=""
+        className={cn(
+          'tap-area inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-bold tabular-nums',
+          tone === 'photo' ? 'bg-black/45 text-white backdrop-blur-sm' : 'border border-border bg-surface-raised text-ink',
+          className,
+        )}
+      >
+        {hour && kind ? (
+          <>
+            <WeatherIcon kind={kind} isDay={hour.isDay} className={cn('h-3.5 w-3.5', tone === 'photo' && 'text-white')} />
+            {hour.tempC}°
+            {hour.rainChance >= 30 && <span className="font-medium opacity-90">· {hour.rainChance}%</span>}
+          </>
+        ) : (
+          <CloudSun className="h-3.5 w-3.5" aria-hidden />
+        )}
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={t('Πριν πας', 'Before you go')} size="md">
+        <p className="mb-3 text-sm font-bold text-ink">{event.title}</p>
+        <EventConditionsPanel event={event} compact />
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            navigate(`/events/${event.id}#conditions`);
+          }}
+          className="mt-4 inline-flex min-h-9 w-full items-center justify-center rounded-full border border-border text-xs font-bold text-ink hover:bg-surface"
+        >
+          {t('Άνοιγμα εκδήλωσης', 'Open event')}
+        </button>
+      </Modal>
+    </>
+  );
+}

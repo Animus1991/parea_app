@@ -17,6 +17,7 @@ import { PersonAvatar } from '../wall/PersonAvatar';
 import { PLANS_TYPO } from '../../lib/typographyTokens';
 import type { Group } from '../../types';
 import { formatPlanWhen } from '../../lib/dateLocale';
+import { EventConditionsChip } from '../conditions/EventConditionsChip';
 import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
 import { eventStartMs, LATE_CANCEL_MS } from '../../store/outingsSlice';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
@@ -225,15 +226,21 @@ export default function PlansPageContent() {
               onPhotoClick={() => navigate(`/events/${event.id}`)}
               photoAriaLabel={event.title}
               top={
-                isConfirmed ? (
-                  <div className="absolute top-2 left-2 z-10 bg-brand/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
-                    {t('Επιβεβαιωμένο', 'Confirmed')}
+                <>
+                  {isConfirmed ? (
+                    <div className="absolute top-2 left-2 z-10 bg-brand/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
+                      {t('Επιβεβαιωμένο', 'Confirmed')}
+                    </div>
+                  ) : (
+                    <div className="absolute top-2 left-2 z-10 bg-amber-600/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
+                      {t('Εκκρεμής', 'Pending')}
+                    </div>
+                  )}
+                  {/* That evening's forecast; a tap opens «Πριν πας». */}
+                  <div className="absolute top-2 right-2 z-10">
+                    <EventConditionsChip event={event} tone="photo" />
                   </div>
-                ) : (
-                  <div className="absolute top-2 left-2 z-10 bg-amber-600/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
-                    {t('Εκκρεμής', 'Pending')}
-                  </div>
-                )
+                </>
               }
               overlay={
                 <>
