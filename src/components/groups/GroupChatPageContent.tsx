@@ -649,6 +649,7 @@ export default function GroupChatPageContent() {
               }}
             />
             <ChatComposerTools
+              draftKey={conversationId ?? `conv_${group.id}`}
               value={newMessage}
               onChange={setNewMessage}
               participants={groupMembersDetailed.filter((u) => u.id !== currentUser?.id).map((u) => ({ id: u.id, name: u.name }))}

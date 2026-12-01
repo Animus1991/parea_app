@@ -453,6 +453,7 @@ export function ChatWindow({
           {perm.canSend ? (
             <ChatComposerTools
               compact
+              draftKey={conversation.id}
               value={text}
               onChange={handleTextChange}
               participants={participants}

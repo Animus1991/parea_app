@@ -26,6 +26,7 @@ import { cn } from '../../lib/utils';
 import { useStore } from '../../store';
 import { computeMatchScore } from '../../lib/matching';
 import { eventStartMs } from '../../store/outingsSlice';
+import { clearPollDraft, readPollDraft, writePollDraft } from '../../lib/chatPollDraft';
 
 export function ChatComposerTools({
   value,
@@ -38,6 +39,7 @@ export function ChatComposerTools({
   participants,
   disabled = false,
   compact = false,
+  draftKey,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -49,16 +51,24 @@ export function ChatComposerTools({
   participants: { id: string; name: string }[];
   disabled?: boolean;
   compact?: boolean;
+  /** When the popup unmounts, this key brings the poll form back. */
+  draftKey?: string;
 }) {
   const { t } = useLanguage();
+  const savedPoll = draftKey ? readPollDraft(draftKey) : undefined;
   const [panel, setPanel] = useState<'none' | 'emoji' | 'giphy' | 'poll' | 'more'>('none');
   const [emojiTab, setEmojiTab] = useState(EMOJI_CATEGORIES[0].id);
   const [gifQuery, setGifQuery] = useState('');
   const [failedGifIds, setFailedGifIds] = useState<Record<string, boolean>>({});
-  const [pollQ, setPollQ] = useState('');
-  const [pollOpts, setPollOpts] = useState(['', '']);
+  const [pollQ, setPollQ] = useState(savedPoll?.q ?? '');
+  const [pollOpts, setPollOpts] = useState(savedPoll?.opts ?? ['', '']);
   const events = useStore((s) => s.events);
   const currentUser = useStore((s) => s.currentUser);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    writePollDraft(draftKey, { q: pollQ, opts: pollOpts });
+  }, [draftKey, pollQ, pollOpts]);
 
   const setSaturdayPollPreset = () => {
     const saturdayEvents = currentUser
@@ -226,6 +236,7 @@ export function ChatComposerTools({
     });
     setPollQ('');
     setPollOpts(['', '']);
+    if (draftKey) clearPollDraft(draftKey);
     setPanel('none');
   };
 
