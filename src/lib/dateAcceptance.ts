@@ -1,3 +1,14 @@
+/** Start a fresh acceptance list for every live group on this event. */
+export function groupsAfterReschedule<G extends { eventId: string; status: string; dateAcceptedBy?: string[] }>(
+  groups: G[],
+  eventId: string,
+): G[] {
+  return groups.map((group) => {
+    if (group.eventId !== eventId || group.status === 'completed') return group;
+    return { ...group, status: 'pending', dateAcceptedBy: [] };
+  });
+}
+
 /** After a date move: confirm the group once every remaining member has accepted. */
 export function withDateAcceptance<T extends { members: string[]; dateAcceptedBy?: string[]; status: string }>(
   group: T,

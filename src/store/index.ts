@@ -9,7 +9,7 @@ import { mockGroups } from "../data/mockGroups";
 import { mockCalendarPlanEvents, mockCalendarPlanGroups } from "../data/mockCalendarPlan";
 import { coerceAuthoredSeasonToLive } from "../lib/demoCatalogDates";
 import { preserveScheduleOverrides, withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
-import { reopenGroupsForMovedEvents, withDateAcceptance } from "../lib/dateAcceptance";
+import { groupsAfterReschedule, reopenGroupsForMovedEvents, withDateAcceptance } from "../lib/dateAcceptance";
 import { eventCoverUrl } from "../lib/eventCover";
 import { isLiveCatalogEvent } from "../lib/eventDisplay";
 import { lockedMiniOutingFixtureIds, preserveLockedFixtureDates, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
@@ -448,7 +448,7 @@ function applyGroupDiscount(
     if (g.id !== groupId) return g;
     const event = events.find((e) => e.id === g.eventId);
     const unlock = Boolean(event && shouldUnlockGroupDiscount(g, event));
-    const fill = g.status === 'pending' && g.members.length >= g.targetSize;
+    const fill = g.status === 'pending' && !g.dateAcceptedBy && g.members.length >= g.targetSize;
     if (!unlock && !fill) return g;
     const next = { ...g, ...(unlock ? { discountUnlocked: true } : {}), ...(fill ? { status: 'confirmed' as const } : {}) };
     // Φ27 — the unlocked discount comes with a code the whole group sees.
@@ -1143,13 +1143,7 @@ export const useStore = create<AppState>()(
         e.id === eventId ? { ...e, date, time, status: 'active' as const, scheduleOverride: true } : e,
       ),
       // Everyone confirms the new date again; nobody is silently moved.
-      groups: state.groups.map((g) => {
-        if (g.eventId !== eventId) return g;
-        if (g.status === 'cancelled' || g.status === 'confirmed') {
-          return { ...g, status: 'pending' as const, dateAcceptedBy: [] as string[] };
-        }
-        return g;
-      }),
+      groups: groupsAfterReschedule(state.groups, eventId),
       eventsSource: 'mixed',
     }));
     void updateEventOnApi(eventId, { date, time, status: 'active', scheduleOverride: true }).catch(() => undefined);

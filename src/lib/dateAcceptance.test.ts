@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reopenGroupsForMovedEvents, withDateAcceptance } from './dateAcceptance';
+import { groupsAfterReschedule, reopenGroupsForMovedEvents, withDateAcceptance } from './dateAcceptance';
 
 describe('date acceptance', () => {
   it('confirms when every remaining member has accepted', () => {
@@ -19,6 +19,20 @@ describe('date acceptance', () => {
       [{ id: 'e1', date: '2026-12-07', time: '19:00', scheduleOverride: true }],
     );
     expect(groups[0]).toMatchObject({ status: 'pending', dateAcceptedBy: [] });
+  });
+
+  it('clears prior acceptances when the event moves again', () => {
+    const next = groupsAfterReschedule(
+      [
+        { eventId: 'e1', status: 'pending', dateAcceptedBy: ['ana'] },
+        { eventId: 'e1', status: 'cancelled', dateAcceptedBy: ['ana'] },
+      ],
+      'e1',
+    );
+    expect(next).toEqual([
+      { eventId: 'e1', status: 'pending', dateAcceptedBy: [] },
+      { eventId: 'e1', status: 'pending', dateAcceptedBy: [] },
+    ]);
   });
 
   it('leaves groups alone when the override date did not change', () => {
