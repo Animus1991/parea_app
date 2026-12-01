@@ -16,7 +16,8 @@ function swAssetList(): Plugin {
       if (!fs.existsSync(dir)) return;
       const files = fs
         .readdirSync(dir)
-        .filter((f) => /\.(js|css)$/.test(f))
+        // The selfie check's face detector (bundle + WebAssembly runtime) loads on demand only — never on install.
+        .filter((f) => /\.(js|css)$/.test(f) && !/^vision_(wasm|bundle)/.test(f))
         .sort()
         .map((f) => `/assets/${f}`);
       fs.writeFileSync(path.resolve(__dirname, 'dist/sw-assets.json'), JSON.stringify(files));
@@ -70,6 +71,11 @@ export default defineConfig(({mode}) => {
       alias: {
         '@': path.resolve(__dirname, './src'),
       },
+    },
+    // Pre-bundle the on-demand libraries, so opening the selfie check or the QR
+    // scanner in development does not trigger Vite's re-optimise page reload.
+    optimizeDeps: {
+      include: ['@mediapipe/tasks-vision', 'jsqr'],
     },
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',

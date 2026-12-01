@@ -63,7 +63,8 @@ export function buildCsp(env: CspEnv, opts: { reportUri?: string } = {}): string
 
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
-    'script-src': ["'self'", 'https://accounts.google.com', 'https://apis.google.com', 'https://www.gstatic.com'],
+    // 'wasm-unsafe-eval' lets WebAssembly compile (the on-device selfie check, Φ29); it does not allow JS eval.
+    'script-src': ["'self'", "'wasm-unsafe-eval'", 'https://accounts.google.com', 'https://apis.google.com', 'https://www.gstatic.com'],
     'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://accounts.google.com'],
     'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
     'img-src': ["'self'", 'data:', 'blob:', 'https:', 'https://media*.giphy.com'],
