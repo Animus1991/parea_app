@@ -207,7 +207,11 @@ export default function HistoryPageContent() {
                     {feedbackSubmitted[event.id] && (
                       <>
                         <span aria-hidden className="opacity-40">·</span>
-                        <span className="inline-flex items-center gap-0.5" aria-label={t('Αξιολόγηση', 'Rating')}>
+                        <span
+                          role="img"
+                          className="inline-flex items-center gap-0.5"
+                          aria-label={t(`Αξιολόγηση ${feedbackSubmitted[event.id].overallRating} από 5`, `Rated ${feedbackSubmitted[event.id].overallRating} of 5`)}
+                        >
                           {Array.from({ length: feedbackSubmitted[event.id].overallRating }).map((_, s) => (
                             <Star key={s} className="w-2.5 h-2.5 text-amber-500 fill-amber-500" aria-hidden />
                           ))}

@@ -166,7 +166,9 @@ export function WeatherSheet({ open, onClose }: { open: boolean; onClose: () => 
             )}
           </>
         ) : status === 'loading' ? (
-          <div className="h-24 animate-pulse rounded-xl bg-surface" aria-label={t('Φόρτωση καιρού', 'Loading weather')} />
+          <div role="status" className="h-24 animate-pulse rounded-xl bg-surface">
+            <span className="sr-only">{t('Φόρτωση καιρού', 'Loading weather')}</span>
+          </div>
         ) : (
           <p className="rounded-xl bg-surface p-3 text-sm font-medium text-ink">
             {t('Ο καιρός δεν είναι διαθέσιμος αυτή τη στιγμή. Δεν δείχνουμε εκτίμηση στη θέση του.', 'The weather is unavailable right now. We do not show a guess instead.')}

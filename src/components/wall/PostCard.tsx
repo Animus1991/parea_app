@@ -689,7 +689,7 @@ export function PostCard({
                 <Link to={profilePathFor(u)} className="flex-1 text-sm font-bold text-ink hover:underline" onClick={() => setReactionsOpen(false)}>
                   {u.name}
                 </Link>
-                <span aria-label={reactionLabel(kind, t)} className="text-lg leading-none">{REACTION_EMOJI[kind]}</span>
+                <span role="img" aria-label={reactionLabel(kind, t)} className="text-lg leading-none">{REACTION_EMOJI[kind]}</span>
               </li>
             );
           })}

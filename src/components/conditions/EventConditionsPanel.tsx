@@ -200,7 +200,9 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
               )}
             </p>
           ) : status === 'loading' ? (
-            <p className="h-4 w-40 animate-pulse rounded bg-surface" aria-label={t('Φόρτωση πρόγνωσης', 'Loading forecast')} />
+            <p role="status" className="h-4 w-40 animate-pulse rounded bg-surface">
+              <span className="sr-only">{t('Φόρτωση πρόγνωσης', 'Loading forecast')}</span>
+            </p>
           ) : (
             <p className="font-medium text-ink-muted">{t('Η πρόγνωση δεν είναι διαθέσιμη αυτή τη στιγμή', 'The forecast is unavailable right now')}</p>
           )}

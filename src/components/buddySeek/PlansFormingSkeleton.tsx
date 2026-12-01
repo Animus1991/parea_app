@@ -11,7 +11,7 @@ export function PlansFormingSkeleton({
   const { t } = useLanguage();
   const isSidebar = variant === 'sidebar';
   return (
-    <div className="space-y-3" aria-busy="true" aria-label={t('Φόρτωση', 'Loading')}>
+    <div role="status" className="space-y-3" aria-busy="true" aria-label={t('Φόρτωση', 'Loading')}>
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
