@@ -32,6 +32,7 @@ import { APP_TYPO } from "../../lib/typographyTokens";
 import { PAGE_FILL } from "../layout/PageShell";
 import { useGroupChatMessages, type GroupChatMessage } from "../../hooks/useGroupChatMessages";
 import { useChatStore } from "../../store/chatStore";
+import { useChatPermission } from "../../lib/chatPermissions";
 import { toChatMessage } from "../../lib/chatMessageAdapters";
 import type { ChatReplyRef } from "../../types/chat";
 import type { User } from "../../types";
@@ -118,6 +119,13 @@ export default function GroupChatPageContent() {
     resolvedGroupId,
     buildSeedMessages,
   );
+  const conversations = useChatStore((s) => s.conversations);
+  const storeConversation = useMemo(
+    () => conversations.find((c) => c.id === conversationId) ?? null,
+    [conversations, conversationId],
+  );
+  const perm = useChatPermission(storeConversation);
+  const canSend = storeConversation ? perm.canSend : isMember;
   const sendRichMessage = useChatStore((s) => s.sendRichMessage);
   const toggleReaction = useChatStore((s) => s.toggleReaction);
   const editMessage = useChatStore((s) => s.editMessage);
@@ -636,7 +644,7 @@ export default function GroupChatPageContent() {
             </div>
             <QuickReplies
               onSelect={(q) => {
-                if (!currentUser) return;
+                if (!currentUser || !canSend) return;
                 const convId = conversationId ?? `conv_${group.id}`;
                 sendRichMessage({
                   conversationId: convId,
@@ -647,7 +655,9 @@ export default function GroupChatPageContent() {
                 setReplyTo(null);
                 scrollToBottom();
               }}
+              disabled={!canSend}
             />
+            {canSend ? (
             <ChatComposerTools
               draftKey={conversationId ?? `conv_${group.id}`}
               value={newMessage}
@@ -697,6 +707,14 @@ export default function GroupChatPageContent() {
                 scrollToBottom();
               }}
             />
+            ) : (
+              <div className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-ink-muted">
+                <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                {perm.reasonIfLocked
+                  ? t(perm.reasonIfLocked.el, perm.reasonIfLocked.en)
+                  : t('Η συνομιλία είναι κλειδωμένη', 'Conversation is locked')}
+              </div>
+            )}
           </div>
         </div>
 

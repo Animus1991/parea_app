@@ -41,4 +41,13 @@ describe('canOpenConversation', () => {
     expect(perm.canRead).toBe(true);
     expect(perm.canSend).toBe(true);
   });
+
+  it('lets a member read a reported group chat but not send', () => {
+    const perm = canOpenConversation(viewer, groupChat({ status: 'reported' }), {
+      groups: [{ id: 'g1', members: ['u1', 'u2'], eventId: 'nn1' }],
+      companyJoinRequests: [],
+    });
+    expect(perm.canRead).toBe(true);
+    expect(perm.canSend).toBe(false);
+  });
 });

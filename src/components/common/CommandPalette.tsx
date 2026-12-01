@@ -328,8 +328,12 @@ export function CommandPalette() {
       else if (item.kind === 'action' && (item.promptEl || item.promptEn)) {
         openCopilot(language === 'el' ? item.promptEl : item.promptEn);
       } else if (item.conversationId) {
-        if (item.groupId && item.conversationType === 'event_group' && !isDesktop) {
-          navigate(`/chat/${item.groupId}`);
+        const conv = conversations.find((c) => c.id === item.conversationId);
+        const liveGroup = Boolean(conv?.groupId && groups.some((g) => g.id === conv.groupId));
+        const frozen =
+          conv?.status === 'frozen' || conv?.status === 'reported' || conv?.status === 'expired';
+        if (conv?.type === 'event_group' && conv.groupId && !isDesktop && liveGroup && !frozen) {
+          navigate(`/chat/${conv.groupId}`);
         } else {
           openConversation(item.conversationId);
         }
@@ -337,7 +341,7 @@ export function CommandPalette() {
       setOpen(false);
       setQuery('');
     },
-    [navigate, language, openConversation, isDesktop],
+    [navigate, language, openConversation, isDesktop, conversations, groups],
   );
 
   /** Free-text that is not a page → Ask AI (mixed mode). */
