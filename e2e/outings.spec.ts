@@ -84,6 +84,21 @@ test.describe('Group outings', () => {
     await expect(page.getByText(/Μαρίνα · έρχεται|Μαρίνα · going/)).toBeVisible();
   });
 
+  test('without a call server the call screen says so plainly and still checks camera and mic (Φ29)', async ({ page }) => {
+    await enterDemoGuest(page);
+    await page.goto('/chat/g-nn1');
+    await page.getByRole('button', { name: /Περισσότερες επιλογές|More options/ }).click();
+    await page.getByRole('menuitem', { name: /Φωνητική κλήση|Voice call/ }).click();
+    const call = page.getByRole('dialog', { name: /Φωνητική κλήση|Voice call/ });
+    await expect(call.getByTestId('call-note')).toContainText(/δεν υπάρχει σύνδεση με server κλήσεων|No call server here/, { timeout: 15_000 });
+    // A voice call has no camera button; the mic toggles.
+    await expect(call.getByRole('button', { name: /κάμερας|camera/i })).toHaveCount(0);
+    await call.getByRole('button', { name: /Σίγαση μικροφώνου|Mute mic/ }).click();
+    await expect(call.getByRole('button', { name: /Άνοιγμα μικροφώνου|Unmute mic/ })).toHaveAttribute('aria-pressed', 'true');
+    await call.getByRole('button', { name: /Τερματισμός κλήσης|End call/ }).click();
+    await expect(call).toHaveCount(0);
+  });
+
   test('women & non-binary groups open after the profile says so', async ({ page }) => {
     await enterDemoGuest(page);
     await page.goto('/events/nn2/join?groupId=g-nn2');

@@ -39,6 +39,7 @@ import { ChatMessageBubble } from "../chat/ChatMessageBubble";
 import { ChatComposerTools } from "../chat/ChatComposerTools";
 import { ChatStoriesStrip } from "../chat/ChatStoriesStrip";
 import { ChatCallModal } from "../chat/ChatCallModal";
+import { CallInProgressBar } from "../chat/CallInProgressBar";
 import { LiveEventTracker } from "./LiveEventTracker";
 import { ChatIcebreakers } from "./ChatIcebreakers";
 import { GroupChatStatusStrip } from "../chat/GroupChatStatusStrip";
@@ -537,6 +538,8 @@ export default function GroupChatPageContent() {
               </>
             )}
           </div>
+
+          <CallInProgressBar conversationId={conversationId ?? `conv_${group.id}`} inCall={callMode !== null} onJoin={setCallMode} />
 
           {showStories && (
             <ChatStoriesStrip conversationId={conversationId ?? `conv_${group.id}`} compact />
@@ -1473,6 +1476,8 @@ export default function GroupChatPageContent() {
           participants={groupMembersDetailed
             .filter((m) => m.id !== currentUser?.id)
             .map((m) => ({ id: m.id, name: m.name }))}
+          conversationId={conversationId ?? `conv_${group.id}`}
+          selfId={currentUser?.id}
           onClose={() => setCallMode(null)}
           onEnded={(durationSec, mode) => {
             const convId = conversationId ?? `conv_${group.id}`;

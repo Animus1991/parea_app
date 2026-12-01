@@ -34,6 +34,7 @@ import {
   validHostKey,
 } from './server/invitesStore.ts';
 import { listMatches, openSeeAgainDb, sanitizePicks, submitPicks, validSeeAgainId } from './server/seeAgainStore.ts';
+import { CallRegistry, iceServersFromEnv, sanitizeCallSignal, type CallMode } from './server/calls.ts';
 import {
   EVENT_ID_PATTERN,
   RateLimiter,
@@ -84,7 +85,8 @@ async function startServer() {
       origin: (origin, cb) => cb(null, isOriginAllowed(origin, undefined, ORIGIN_POLICY)),
     },
     allowRequest: (req, cb) => cb(null, isOriginAllowed(req.headers.origin, req.headers.host, ORIGIN_POLICY)),
-    maxHttpBufferSize: 16_000,
+    // Room for a WebRTC offer (Φ29 calls); chat bodies keep their own, much smaller limit.
+    maxHttpBufferSize: 32_000,
   });
 
   app.disable('x-powered-by');
@@ -308,6 +310,16 @@ async function startServer() {
     res.json({ matches: listMatches(seeAgainDb, me) });
   });
 
+  // Φ29 — group calls: which STUN/TURN servers browsers use to reach each
+  // other. TURN credentials are short-lived (see server/calls.ts).
+  const iceLimiter = new RateLimiter(30, 60_000);
+  app.get('/api/calls/ice', requireUser, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (iceLimiter.hit(clientKey(req, res)) !== null) return res.status(429).json({ error: 'Rate limit exceeded' });
+    const user = currentUser(res);
+    res.json({ iceServers: iceServersFromEnv(process.env, user?.uid ?? 'guest') });
+  });
+
   // Φ27 — live organizer calendar (Luma, adapted): calendar apps poll this
   // feed; each event says whether a group is forming. Public data only.
   const icsLimiter = new RateLimiter(60, 60_000);
@@ -529,6 +541,9 @@ async function startServer() {
   // someone else by changing senderId per message (audit §4 High). Without
   // real sessions the handshake id is still self-declared; see docs.
   const chatLimiter = new RateLimiter(20, 10_000);
+  // Φ29 — calls: one registry per server; ICE candidates come in bursts.
+  const calls = new CallRegistry();
+  const signalLimiter = new RateLimiter(300, 10_000);
   // With Firebase configured the socket identity is the verified uid; a
   // self-declared userId is only honoured in demo mode (no project id).
   io.use(async (socket, next) => {
@@ -555,6 +570,51 @@ async function startServer() {
       if (!check.ok) return;
       joined.add(conversationId as string);
       socket.join(conversationId as string);
+      // A call already going on in this chat shows up at once.
+      const state = calls.state(conversationId as string);
+      if (state.count > 0) socket.emit('call_state', state);
+    });
+
+    // ── Φ29 group calls: relay WebRTC signaling between people in the same chat.
+    const callState = (conversationId: string) => io.to(conversationId).emit('call_state', calls.state(conversationId));
+    socket.on('call_join', (data: unknown) => {
+      const d = (data ?? {}) as { conversationId?: unknown; mode?: unknown };
+      const conversationId = typeof d.conversationId === 'string' ? d.conversationId : '';
+      if (!userId || !joined.has(conversationId)) return socket.emit('call_error', { conversationId, reason: 'not_member' });
+      const mode: CallMode = d.mode === 'audio' ? 'audio' : 'video';
+      const result = calls.join(conversationId, { peerId: socket.id, userId, mode, joinedAt: Date.now() });
+      if (!result.ok) return socket.emit('call_error', { conversationId, reason: 'full' });
+      socket.join(`call:${conversationId}`);
+      socket.emit('call_peers', { conversationId, peers: result.peers.map(({ peerId, userId: uid }) => ({ peerId, userId: uid })) });
+      socket.to(`call:${conversationId}`).emit('call_peer_joined', { conversationId, peerId: socket.id, userId });
+      callState(conversationId);
+    });
+    socket.on('call_signal', (data: unknown) => {
+      const d = (data ?? {}) as { conversationId?: unknown; to?: unknown; signal?: unknown };
+      const conversationId = typeof d.conversationId === 'string' ? d.conversationId : '';
+      const to = typeof d.to === 'string' ? d.to : '';
+      // Both ends must be in this call; the sender's identity is the server's, never the client's.
+      if (!userId || !calls.has(conversationId, socket.id) || !calls.has(conversationId, to)) return;
+      if (signalLimiter.hit(socket.id) !== null) return;
+      const signal = sanitizeCallSignal(d.signal);
+      if (!signal) return;
+      io.to(to).emit('call_signal', { conversationId, from: socket.id, userId, signal });
+    });
+    const leaveCall = (conversationId: string) => {
+      if (!calls.leave(conversationId, socket.id)) return;
+      socket.leave(`call:${conversationId}`);
+      io.to(`call:${conversationId}`).emit('call_peer_left', { conversationId, peerId: socket.id });
+      callState(conversationId);
+    };
+    socket.on('call_leave', (data: unknown) => {
+      const conversationId = (data as { conversationId?: unknown } | null)?.conversationId;
+      if (typeof conversationId === 'string') leaveCall(conversationId);
+    });
+    socket.on('disconnect', () => {
+      for (const conversationId of calls.leaveAll(socket.id)) {
+        io.to(`call:${conversationId}`).emit('call_peer_left', { conversationId, peerId: socket.id });
+        callState(conversationId);
+      }
     });
 
     socket.on('send_message', (data: unknown) => {

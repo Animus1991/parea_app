@@ -23,6 +23,7 @@ import { ChatMessageBubble } from './ChatMessageBubble';
 import { ChatComposerTools } from './ChatComposerTools';
 import { ChatStoriesStrip } from './ChatStoriesStrip';
 import { ChatCallModal } from './ChatCallModal';
+import { CallInProgressBar } from './CallInProgressBar';
 import { cn } from '../../lib/utils';
 import { CHAT_TYPO } from '../../lib/typographyTokens';
 import { useSwipeDownDismiss } from '../../hooks/useSwipeDownDismiss';
@@ -240,6 +241,8 @@ export function ChatWindow({
               <X className="w-4 h-4" />
             </button>
           </header>
+
+          <CallInProgressBar conversationId={conversation.id} inCall={callMode !== null} onJoin={setCallMode} />
 
           {menuOpen && (
             <>
@@ -517,6 +520,8 @@ export function ChatWindow({
         mode={callMode ?? 'video'}
         title={conversation.title}
         participants={participants}
+        conversationId={conversation.id}
+        selfId={viewer?.id}
         onClose={() => setCallMode(null)}
         onEnded={(durationSec, mode) => {
           if (!viewer) return;
