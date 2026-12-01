@@ -27,6 +27,10 @@ export const A11Y_ROUTES = [
   { path: '/trust', needsAuth: true, name: 'trust' },
   { path: '/verification', needsAuth: true, name: 'verification' },
   { path: '/i/inv-nn1', needsAuth: false, name: 'invite' },
+  // Φ29 — the reply link and the venue's page, as anyone opening a cut link sees them.
+  { path: '/i/inv-nn1/r#a=cut', needsAuth: false, name: 'invite-reply' },
+  { path: '/venue/hold_000000000000000000000000#k=cut', needsAuth: false, name: 'venue-hold' },
+  { path: '/night/g2', needsAuth: true, name: 'our-night-tickets' },
   { path: '/embed/organizer/platform', needsAuth: false, name: 'organizer-embed' },
 ] as const;
 
