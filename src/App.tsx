@@ -6,7 +6,7 @@ import { AppShell } from "./components/layout/AppShell";
 import { RouteLifecycle } from "./components/common/RouteLifecycle";
 import { OfflineBanner } from "./components/common/OfflineBanner";
 import { CspViolationToast } from "./components/common/CspViolationToast";
-import { CommandPalette } from "./components/common/CommandPalette";
+import { CommandPaletteHost } from "./components/common/CommandPaletteHost";
 import { RequireAdmin } from "./components/auth/RequireAdmin";
 import { RequireOrganizer } from "./components/auth/RequireOrganizer";
 import { CopilotBridge } from "./components/copilot/CopilotBridge";
@@ -149,7 +149,7 @@ export default function App() {
       <RouteLifecycle />
       <OfflineBanner />
       <CspViolationToast />
-      <CommandPalette />
+      <CommandPaletteHost />
       <CopilotBridge />
       <AppShell>
       <AnimatePresence mode="popLayout">

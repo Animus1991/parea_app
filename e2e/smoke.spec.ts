@@ -39,6 +39,25 @@ test.describe('404 handling', () => {
   });
 });
 
+test.describe('command palette', () => {
+  test('Ctrl+K loads and opens it, Escape closes it, Ctrl+K opens it again', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByRole('button', { name: /Explore as guest|Εξερεύνηση/i }).click();
+    await expect(page.locator('#main-content')).toBeVisible();
+    const palette = page.getByRole('dialog', { name: /Γρήγορη πλοήγηση|Quick navigation/ });
+    await page.keyboard.press('Control+K');
+    await expect(palette).toBeVisible();
+    await page.keyboard.type('/Ρυθμίσεις');
+    await page.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+    await page.keyboard.press('Control+K');
+    await expect(palette).toBeVisible();
+    await page.keyboard.type('/Ρυθμίσεις');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL('/settings');
+  });
+});
+
 test.describe('client-side navigation', () => {
   // Regression: leaving a Leaflet page used to throw "Map container is being
   // reused by another instance" and blank the app (LeafletMapHost cleanup race).

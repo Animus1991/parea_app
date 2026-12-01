@@ -72,8 +72,12 @@ function detectMode(raw: string): { mode: PaletteMode; q: string } {
   return { mode: 'mixed', q: raw.trim() };
 }
 
-export function CommandPalette() {
-  const [open, setOpen] = useState(false);
+/** Mounted by CommandPaletteHost on the first Ctrl/⌘+K, already open. */
+export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean } = {}) {
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    if (defaultOpen) trackEvent({ name: 'command_palette_open' });
+  }, [defaultOpen]);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);

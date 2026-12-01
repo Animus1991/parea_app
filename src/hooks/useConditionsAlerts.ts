@@ -2,8 +2,6 @@ import { useEffect } from 'react';
 import { useStore } from '../store';
 import { getEventDateRange } from '../lib/eventCalendarExport';
 import { isLiveCatalogEvent } from '../lib/eventDisplay';
-import { plannedAlerts } from '../lib/conditions/alerts';
-import { cachedForecast, loadForecast } from '../lib/conditions/weather';
 import type { Event } from '../types';
 
 const SENT_KEY = 'nakamas.conditions-alerted.v1';
@@ -48,6 +46,12 @@ export function useConditionsAlerts() {
           return ms > 0 && ms <= 48 * 3_600_000;
         });
       if (plans.length === 0) return;
+      // The forecast code loads only when there is a plan in the next 48 hours.
+      const [{ plannedAlerts }, { cachedForecast, loadForecast }] = await Promise.all([
+        import('../lib/conditions/alerts'),
+        import('../lib/conditions/weather'),
+      ]);
+      if (!alive) return;
       await Promise.all(plans.map((p) => loadForecast(p.event.lat as number, p.event.lng as number)));
       if (!alive) return;
       const sent = readSent();

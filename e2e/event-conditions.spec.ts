@@ -271,4 +271,37 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     for (const x of other) expect(same).not.toContain(x);
 
   });
+
+  test('a plan tomorrow with rain puts one heads-up in the bell that opens «Πριν πας»', async ({ page }) => {
+    let rainy: Rainy = {};
+    await mockOpenMeteo(page, () => rainy);
+    // Keep this device's plans as set below, with or without an events API.
+    await page.route('**/api/events', (route) => route.abort());
+    await enterDemoGuest(page);
+    const t = new Date(Date.now() + 86_400_000);
+    const tomorrow = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    const planned = await page.evaluate((day) => {
+      const k = 'nakamas-store-v1';
+      const d = JSON.parse(localStorage.getItem(k) || '{}');
+      const me = d.state.currentUserId;
+      type G = { eventId: string; members: string[]; status: string };
+      type E = { id: string; title: string; lat?: number; status?: string; isOnline?: boolean; tags?: string[] };
+      const mine = new Set((d.state.groups as G[]).filter((g) => g.members.includes(me) && (g.status === 'pending' || g.status === 'confirmed')).map((g) => g.eventId));
+      const ev = (d.state.events as E[]).find((e) => mine.has(e.id) && typeof e.lat === 'number' && e.status !== 'cancelled' && !e.isOnline);
+      if (!ev) return null;
+      d.state.events = (d.state.events as E[]).map((e) => (e.id === ev.id ? { ...e, date: day, time: '19:00', scheduleOverride: true, tags: [...(e.tags ?? []), 'outdoor'] } : e));
+      localStorage.setItem(k, JSON.stringify(d));
+      localStorage.removeItem('nakamas.conditions-alerted.v1');
+      return { id: ev.id, title: ev.title };
+    }, tomorrow);
+    expect(planned, 'the guest has an in-person plan to move to tomorrow').not.toBeNull();
+    rainy = { [tomorrow]: { from: 15, to: 23, chance: 85, code: 63 } };
+    await page.goto('/notifications');
+    await expect(page.getByText(/Δες «Πριν πας»/).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(new RegExp(`Αύριο 19:00 · ${planned!.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)).first()).toBeVisible();
+    // Once per event and date: a reload does not add a second one.
+    await page.reload();
+    await expect(page.getByText(/Δες «Πριν πας»/)).toHaveCount(1, { timeout: 10_000 });
+
+  });
 });
