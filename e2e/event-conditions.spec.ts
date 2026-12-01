@@ -165,11 +165,44 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     await expect(page.getByRole('dialog', { name: 'Πριν πας' })).toBeVisible();
   });
 
+  test('on the event page, «Πριν πας» opens as a popup too and leads to the full card', async ({ page }) => {
+    await mockOpenMeteo(page);
+    await enterDemoGuest(page);
+    await page.goto('/events/e10');
+    const chip = page.locator('#main-content [data-conditions-chip]').filter({ hasText: 'Πριν πας' });
+    await chip.click();
+    const dialog = page.getByRole('dialog', { name: 'Πριν πας' });
+    await expect(dialog.locator('[data-event-conditions]')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Δες το στη σελίδα' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#conditions')).toBeInViewport();
+  });
+
+  test('Settings switch the card chip between forecast only, every event and hidden', async ({ page }) => {
+    await mockOpenMeteo(page);
+    await enterDemoGuest(page);
+    await page.goto('/settings');
+    const row = page.getByRole('button', { name: /«Πριν πας» στις κάρτες/ });
+    await expect(row).toContainText('Όταν υπάρχει πρόγνωση');
+    await row.click();
+    await expect(row).toContainText('Σε κάθε εκδήλωση');
+    await page.goto('/');
+    await expect(page.locator('#main-content [data-conditions-chip]').first()).toBeVisible();
+    const withForecast = await page.locator('#main-content [data-conditions-chip]').count();
+    await page.goto('/settings');
+    await page.getByRole('button', { name: /«Πριν πας» στις κάρτες/ }).click();
+    await expect(page.getByRole('button', { name: /«Πριν πας» στις κάρτες/ })).toContainText('Κρυφό');
+    await page.goto('/');
+    await expect(page.locator('#main-content h1, #main-content h2').first()).toBeVisible();
+    await expect(page.locator('#main-content [data-conditions-chip]')).toHaveCount(0);
+    expect(withForecast).toBeGreaterThan(0);
+  });
+
   test('the event page ends with other events that do not clash with it', async ({ page }) => {
     await mockOpenMeteo(page);
     await enterDemoGuest(page);
     await page.goto('/events/e10');
-    const rail = page.locator('[data-related-events]');
+    const rail = page.locator('[data-related-events]').first();
     await rail.scrollIntoViewIfNeeded();
     const links = rail.getByRole('link');
     expect(await links.count()).toBeGreaterThanOrEqual(2);

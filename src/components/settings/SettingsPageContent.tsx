@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search } from 'lucide-react';
+import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search, CloudSun } from 'lucide-react';
 import { useUIStore } from '../../store/uiStore';
 import { HomeHeroModeSetting } from './HomeHeroModeSetting';
 import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
@@ -72,6 +72,8 @@ export default function SettingsPageContent() {
   const [showHomeLayout, setShowHomeLayout] = useState(false);
   const [showCardImage, setShowCardImage] = useState(false);
   const cardImage = useDiscoverCardImageDepth();
+  const cardConditions = useUIStore((st) => st.cardConditions);
+  const setCardConditions = useUIStore((st) => st.setCardConditions);
   const [showAvailability, setShowAvailability] = useState(false);
   const [showBlockedUsers, setShowBlockedUsers] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -235,6 +237,18 @@ export default function SettingsPageContent() {
         { icon: Palette, label: t('Εμφάνιση & θέμα', 'Appearance & Theme'), value: language === 'el' ? THEME_LABELS[theme as ThemeId]?.el : THEME_LABELS[theme as ThemeId]?.en, onClick: () => setShowThemePicker(!showThemePicker) },
         { icon: LayoutGrid, label: t('Προβολή αρχικής', 'Home layout'), value: homeHeroMode === 'light' ? t('Σύντομο', 'Compact') : homeHeroMode === 'rich' ? t('Πλήρες', 'Full') : t('Ισορροπημένο', 'Balanced'), onClick: () => setShowHomeLayout(!showHomeLayout) },
         { icon: ImageIcon, label: t('Εικόνα κάρτας εκδήλωσης', 'Event card photo'), value: t(...CARD_IMAGE_DEPTH_LABELS[cardImage.depth]), onClick: () => setShowCardImage(!showCardImage) },
+        {
+          icon: CloudSun,
+          label: t('«Πριν πας» στις κάρτες', '“Before you go” on cards'),
+          value:
+            cardConditions === 'always'
+              ? t('Σε κάθε εκδήλωση', 'On every event')
+              : cardConditions === 'off'
+                ? t('Κρυφό', 'Hidden')
+                : t('Όταν υπάρχει πρόγνωση', 'When there is a forecast'),
+          // One tap moves to the next choice, like Language.
+          onClick: () => setCardConditions(cardConditions === 'forecast' ? 'always' : cardConditions === 'always' ? 'off' : 'forecast'),
+        },
         {
           icon: MessageCircle,
           label: t('Εικονίδιο συνομιλιών', 'Chat icon'),

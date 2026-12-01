@@ -3,7 +3,7 @@ import type { Event, Group } from '../../types';
 import { mockEvents } from '../../data/mockEvents';
 import { buildAdvice, rainDelayMinutes } from './advice';
 import { plannedAlerts } from './alerts';
-import { relatedEvents } from './related';
+import { relatedEvents, relatedForEvent } from './related';
 import { attendanceChange, eventAttendance, markAttendanceSeen } from './attendance';
 import { prefersSlot, suggestSlots } from './reschedule';
 import { eventSetting } from './setting';
@@ -218,21 +218,35 @@ describe('related events', () => {
   const base = { category: 'Hiking', tags: ['hiking'], description: '', duration: '2h', locationArea: 'Athens', lat: 37.98, lng: 23.73, isPaid: false, price: 0 } as unknown as Event;
   const ev = (id: string, date: string, time: string, over: Partial<Event> = {}) => ({ ...base, id, title: id, date, time, ...over }) as Event;
   const now = new Date(2026, 11, 1, 10);
-  const hike = ev('hike', '2026-12-05', '18:00');
-  const sameTime = ev('clash', '2026-12-05', '18:30');
+  const hike = ev('hike', '2026-12-05', '18:00'); // Saturday
+  const sameTimeHike = ev('clash', '2026-12-05', '18:30');
   const theatre = ev('theatre', '2026-12-05', '19:00', { category: 'Theatre', tags: ['theatre'], title: 'Theatre night' });
-  const later = ev('later', '2026-12-09', '18:00');
+  const weekdayMorning = ev('morning', '2026-12-08', '09:00'); // Tuesday morning
+  const sunday = ev('sunday', '2026-12-06', '18:00');
+  const all = [hike, sameTimeHike, theatre, weekdayMorning, sunday];
 
-  it('never suggests something at the same time, or at a time you are busy', () => {
-    const busy = [{ start: new Date(2026, 11, 9, 17), end: new Date(2026, 11, 9, 22) }];
-    const ids = relatedEvents(hike, [hike, sameTime, theatre, later], busy, now).map((e) => e.id);
-    expect(ids).not.toContain('clash');
-    expect(ids).not.toContain('later');
+  it('normally never competes with the event and keeps to the person’s free time', () => {
+    const r = relatedForEvent(hike, all, { freeTime: ['weekends'], now });
+    expect(r.sameTime).toEqual([]);
+    const ids = r.other.map((e) => e.id);
+    expect(ids).toEqual(['sunday']);
   });
 
-  it('puts an indoor plan B for the same evening first when it looks rained off', () => {
-    const ids = relatedEvents(hike, [hike, sameTime, theatre, later], [], now, 8, true).map((e) => e.id);
-    expect(ids[0]).toBe('theatre');
-    expect(ids).not.toContain('clash');
+  it('never suggests a time the person is busy', () => {
+    const busy = [{ start: new Date(2026, 11, 6, 17), end: new Date(2026, 11, 6, 22) }];
+    expect(relatedForEvent(hike, all, { busy, now }).other.map((e) => e.id)).not.toContain('sunday');
+  });
+
+  it('when cancelled, puts what else is on at the same day and time first', () => {
+    const cancelled = { ...hike, status: 'cancelled' as const };
+    const r = relatedForEvent(cancelled, all, { now, freeTime: ['weekends'] });
+    expect(r.sameTime.map((e) => e.id)).toEqual(expect.arrayContaining(['clash', 'theatre']));
+    expect(r.other.map((e) => e.id)).toEqual(['sunday']);
+  });
+
+  it('when likely rained off, the same-time list is indoors only', () => {
+    const r = relatedForEvent(hike, all, { now, mode: 'at_risk' });
+    expect(r.sameTime.map((e) => e.id)).toEqual(['theatre']);
+    expect(relatedEvents(hike, all, [], now, 8, true)[0].id).toBe('theatre');
   });
 });

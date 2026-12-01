@@ -21,12 +21,21 @@ export function EventConditionsChip({
   className,
   tone = 'surface',
   withinDays,
+  requireForecast = false,
+  labelled = false,
+  inPage = false,
 }: {
   event: Event;
   className?: string;
   tone?: 'surface' | 'photo';
-  /** Discovery cards: only events this close, and only with a forecast (no empty icons in the feed). */
+  /** Only fetch for events this close (the forecast reaches 16 days). */
   withinDays?: number;
+  /** Feeds: show nothing rather than an empty icon when there is no forecast yet. */
+  requireForecast?: boolean;
+  /** Show the words «Πριν πας» beside the forecast (event page chip row). */
+  labelled?: boolean;
+  /** On the event page itself: the popup offers «Δες το στη σελίδα» instead of opening the event. */
+  inPage?: boolean;
 }) {
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -36,10 +45,10 @@ export function EventConditionsChip({
   const soon = withinDays === undefined || (start !== null && start.getTime() > Date.now() && start.getTime() - Date.now() < withinDays * 86_400_000);
   // Far-off events in a feed do not fetch at all.
   const { forecast } = useForecast(soon ? event.lat : undefined, soon ? event.lng : undefined);
-  if (setting === 'online' || typeof event.lat !== 'number' || !soon) return null;
+  if (setting === 'online' || typeof event.lat !== 'number') return null;
   const hour = start ? forecastAt(forecast, start) : null;
   const kind = hour ? weatherKind(hour.code) : null;
-  if (withinDays !== undefined && !hour) return null;
+  if (requireForecast && !hour) return null;
   const label = hour && kind
     ? t(`Πριν πας: ${hour.tempC}°, ${WEATHER_LABEL[kind].el.toLowerCase()}, βροχή ${hour.rainChance}%`, `Before you go: ${hour.tempC}°, ${WEATHER_LABEL[kind].en.toLowerCase()}, rain ${hour.rainChance}%`)
     : t('Πριν πας: καιρός, διαδρομή, ποιοι πάνε', 'Before you go: weather, trip, who is going');
@@ -71,6 +80,7 @@ export function EventConditionsChip({
         ) : (
           <CloudSun className="h-3.5 w-3.5" aria-hidden />
         )}
+        {labelled && <span className="ml-0.5">{t('Πριν πας', 'Before you go')}</span>}
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={t('Πριν πας', 'Before you go')} size="md">
         <p className="mb-3 text-sm font-bold text-ink">{event.title}</p>
@@ -79,11 +89,15 @@ export function EventConditionsChip({
           type="button"
           onClick={() => {
             setOpen(false);
-            navigate(`/events/${event.id}#conditions`);
+            if (inPage) {
+              window.setTimeout(() => document.getElementById('conditions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+            } else {
+              navigate(`/events/${event.id}#conditions`);
+            }
           }}
           className="mt-4 inline-flex min-h-9 w-full items-center justify-center rounded-full border border-border text-xs font-bold text-ink hover:bg-surface"
         >
-          {t('Άνοιγμα εκδήλωσης', 'Open event')}
+          {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}
         </button>
       </Modal>
     </>
