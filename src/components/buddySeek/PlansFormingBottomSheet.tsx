@@ -7,7 +7,6 @@ import { useThemeStyles } from '../../hooks/useThemeStyles';
 import { useOverlayBehavior } from '../../hooks/useOverlayBehavior';
 import { useStore } from '../../store';
 import { MiniOutingsSection } from '../outings/MiniOutingsSection';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { cn } from '../../lib/utils';
 
@@ -80,11 +79,6 @@ export function PlansFormingBottomSheet() {
           data-plans-sheet-scroll=""
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-4 py-3 space-y-4 pb-32"
         >
-          <DiscoverCardImagePicker
-            depth={cardImage.depth}
-            options={cardImage.options}
-            onChange={cardImage.setDepth}
-          />
           <MiniOutingsSection variant="sheet" onLeave={() => setOpen(false)} imageDepth={cardImage.depth} />
         </div>
 

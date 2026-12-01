@@ -13,7 +13,6 @@ import { EmptyState } from '../common/EmptyState';
 import { EventCardSkeleton } from '../common/Skeleton';
 import { ResourceStateGate } from '../common/ResourceStateGate';
 import { EventCard } from '../events/EventCard';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { CollectionsRail } from '../outings/CollectionsRail';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { useEventsResource } from '../../hooks/useEventsQuery';
@@ -556,12 +555,6 @@ export default function CategoriesPageContent() {
             />
           </div>
         </div>
-
-        <DiscoverCardImagePicker
-          depth={cardImage.depth}
-          options={cardImage.options}
-          onChange={cardImage.setDepth}
-        />
 
         <ResourceStateGate
           isLoading={isLoading}

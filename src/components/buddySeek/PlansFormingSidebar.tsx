@@ -16,7 +16,6 @@ import {
 import { cn } from '../../lib/utils';
 import { toast } from 'sonner';
 import { countNoun } from '../../lib/plural';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 
 export { PlansFormingSidebarReopenTab } from './PlansFormingSidebarReopenTab';
@@ -87,12 +86,6 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
         {feed.insights.compatiblePlans === 0 && (
           <PlansFormingStatsBar insights={feed.insights} compact plain isDark={isDark} />
         )}
-
-        <DiscoverCardImagePicker
-          depth={cardImage.depth}
-          options={cardImage.options}
-          onChange={cardImage.setDepth}
-        />
 
         {feed.insights.pendingJoinsToReview > 0 && (
           <button

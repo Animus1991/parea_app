@@ -23,7 +23,6 @@ import { eventStartMs, LATE_CANCEL_MS } from '../../store/outingsSlice';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { EmptyState } from '../common/EmptyState';
 import { formatCountdown } from '../../lib/countdown';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { CardImageDepthFrame } from '../events/CardImageDepthFrame';
 import { cardImageDepthFlags } from '../../lib/discoverCardImagePreview';
@@ -153,11 +152,6 @@ export default function PlansPageContent() {
       <div>
         <h1 className={cn(PLANS_TYPO.pageTitle, p.head)}>{t(`Τα Σχέδιά μου`, `My Plans`)}</h1>
       </div>
-      <DiscoverCardImagePicker
-        depth={cardImage.depth}
-        options={cardImage.options}
-        onChange={cardImage.setDepth}
-      />
 
       {/* Next-event highlight */}
       {nextEvent && nextEventDays !== null && nextEventDays <= 7 && (

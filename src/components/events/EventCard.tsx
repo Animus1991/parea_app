@@ -37,7 +37,7 @@ import {
   showNightCoordinationTools,
   translateEventTag,
 } from "../../lib/eventDisplay";
-import { eventCoverUrl } from "../../lib/eventCover";
+import { DEFAULT_EVENT_COVER, eventCoverUrl } from "../../lib/eventCover";
 import { EventConditionsChip } from "../conditions/EventConditionsChip";
 import { useUIStore } from "../../store/uiStore";
 import { eventTagPath, eventTagSlug } from "../../lib/eventTags";
@@ -120,7 +120,10 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
   const isSaved = savedEvents.includes(event.id);
   const groupProgress = getEventGroupProgress(event, groups);
   const matchingPreview = getMatchingPreview(event, groups, users, currentUser);
-  const [imgError, setImgError] = useState(false);
+  // A photo that fails falls back to the app's own cover first, like every other
+  // event image; the coloured placeholder is the last resort.
+  const [imgFailures, setImgFailures] = useState(0);
+  const imgError = imgFailures >= 2;
   const cardConditions = useUIStore((st) => st.cardConditions);
   const thisEventPending = useStore((s) => {
     void s.feedbackSubmitted;
@@ -417,13 +420,13 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
           <motion.img
             layoutId={`event-image-${event.id}`}
             referrerPolicy="no-referrer"
-            src={eventCoverUrl(event)}
+            src={imgFailures === 0 ? eventCoverUrl(event) : DEFAULT_EVENT_COVER}
             alt={event.title}
             className={cn(
               "object-cover object-center group-hover:scale-[1.02] transition-transform duration-700 ease-out",
               coverTitle ? "absolute inset-0 h-full w-full" : "h-full w-full",
             )}
-            onError={() => setImgError(true)}
+            onError={() => setImgFailures((n) => n + 1)}
           />
         ) : (
           <div className={cn("bg-gradient-to-br from-cyan-100 to-purple-50 flex items-center justify-center px-4 pt-14 pb-6 text-center", coverTitle ? "absolute inset-0" : "w-full h-full")}>

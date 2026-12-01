@@ -2,7 +2,6 @@ import React, { useState, useMemo } from 'react';
 import { History as HistoryIcon, MapPin, Calendar, Star, CheckCircle2, Search, TrendingUp, Users, Award } from 'lucide-react';
 import { useStore } from '../../store';
 import { useNavigate } from 'react-router-dom';
-import { parseISO } from 'date-fns';
 import { Card } from '../common/Card';
 import { EmptyState } from '../common/EmptyState';
 import { EventCardSkeleton } from '../common/Skeleton';
@@ -18,6 +17,7 @@ import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
 import { useCategoryLabel } from '../../hooks/useCategoryLabel';
 import { formatLocationArea, locationMatchesQuery } from '../../lib/eventDisplay';
 import { countNoun } from '../../lib/plural';
+import { attendedEvents } from '../../lib/attendedEvents';
 
 export default function HistoryPageContent() {
   const { t, language } = useLanguage();
@@ -33,19 +33,10 @@ export default function HistoryPageContent() {
   const [tab, setTab] = useState<'all' | 'reviewed' | 'pending'>('all');
   const [listLimit, setListLimit] = useState(12);
 
-  const allPastEvents = useMemo(() => {
-    if (!currentUser) return [];
-    const userEventIds = new Set(
-      groups.filter((g) => g.members.includes(currentUser.id)).map((g) => g.eventId),
-    );
-    const now = new Date();
-    const list = events.filter((e) => {
-      const d = parseISO(e.date);
-      return userEventIds.has(e.id) && !isNaN(d.getTime()) && d < now;
-    });
-    list.sort((a, b) => parseISO(b.date).getTime() - parseISO(a.date).getTime());
-    return list;
-  }, [events, groups, currentUser]);
+  const allPastEvents = useMemo(
+    () => (currentUser ? attendedEvents(events, groups, currentUser.id) : []),
+    [events, groups, currentUser],
+  );
 
   const pastEvents = useMemo(() => {
     let list = allPastEvents;

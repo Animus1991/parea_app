@@ -148,7 +148,7 @@ test.describe('Find Nakamas', () => {
     await expect(sheet.getByRole('button', { name: /Τα σχέδιά μου|My plans/ })).toBeVisible();
     await expect(sheet.getByRole('button', { name: /Βρες παρέα για εκδήλωση|Find company for an event/ })).toBeVisible();
     await expect(sheet.getByRole('heading', { name: /Μικρές έξοδοι δίπλα σου|Small outings near you/ })).toBeVisible();
-    await expect(sheet.locator('[data-card-image-picker]')).toBeVisible();
+    await expect(sheet.locator('[data-card-image-picker]')).toHaveCount(0);
     await expect(sheet.getByText('Athens Street Food Festival 2026')).toHaveCount(0);
     await revealNearbyMiniOutings(sheet);
     await expect(sheet.locator('[data-image-depth]').first()).toHaveAttribute('data-image-depth', 'full');

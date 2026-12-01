@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, Users, User, Megaphone, LifeBuoy, GitMerge, Lock, MessageCircle } from 'lucide-react';
+import { X, MessageCircle } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
 import { EmptyState } from '../common/EmptyState';
 import { ChatStoriesStrip } from './ChatStoriesStrip';
@@ -8,21 +8,14 @@ import { useChatStore } from '../../store/chatStore';
 import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
 import { useStore } from '../../store';
 import { canListInboxConversation, canOpenConversation } from '../../lib/chatPermissions';
-import type { Conversation, ConversationType } from '../../types/chat';
+import type { Conversation } from '../../types/chat';
 import { cn } from '../../lib/utils';
 import { CHAT_TYPO } from '../../lib/typographyTokens';
 import { useSwipeDownDismiss } from '../../hooks/useSwipeDownDismiss';
 import { useInboxConversations } from '../../hooks/useInboxConversations';
+import { CONVERSATION_TYPE_ICON } from './conversationTypeIcon';
 
-const TYPE_ICON: Record<ConversationType, typeof Users> = {
-  event_group: Users,
-  direct: User,
-  person_to_group: Lock,
-  group_to_person: User,
-  group_to_group: GitMerge,
-  organizer_announcement: Megaphone,
-  support: LifeBuoy,
-};
+const TYPE_ICON = CONVERSATION_TYPE_ICON;
 
 function sectionFor(c: Conversation): 'active' | 'pending' | 'groups' | 'connections' | 'organizer' | 'support' {
   if (c.type === 'support') return 'support';

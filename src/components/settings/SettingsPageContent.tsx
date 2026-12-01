@@ -5,6 +5,7 @@ import { useUIStore } from '../../store/uiStore';
 import { HomeHeroModeSetting } from './HomeHeroModeSetting';
 import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
+import { EventCard } from '../events/EventCard';
 import { CARD_IMAGE_DEPTH_LABELS } from '../../lib/discoverCardImagePreview';
 import { BuddySeekPrivacySettings } from '../buddySeek/BuddySeekPrivacySettings';
 import { ChatPrivacySettingsPanel } from '../chat/ChatPrivacySettingsPanel';
@@ -75,6 +76,7 @@ export default function SettingsPageContent() {
   const cardImage = useDiscoverCardImageDepth();
   const cardConditions = useUIStore((st) => st.cardConditions);
   const setCardConditions = useUIStore((st) => st.setCardConditions);
+  const previewEvent = useStore((state) => state.events.find((e) => Boolean(e.imageUrl)) ?? state.events[0]);
   const [showAvailability, setShowAvailability] = useState(false);
   const [showBlockedUsers, setShowBlockedUsers] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -412,6 +414,15 @@ export default function SettingsPageContent() {
               <Card className="p-5">
                 <h3 className={cn("font-bold text-sm mb-3", a.head)}>{t('Εικόνα κάρτας εκδήλωσης', 'Event card photo')}</h3>
                 <DiscoverCardImagePicker expanded depth={cardImage.depth} options={cardImage.options} onChange={cardImage.setDepth} />
+                {/* One place for this choice: a real card shows the result while you pick. */}
+                {previewEvent && (
+                  <div className="mt-3 max-w-sm" data-card-image-preview="" aria-label={t('Προεπισκόπηση κάρτας', 'Card preview')} role="group">
+                    <p className={cn('mb-2 text-xs font-bold', a.sub)}>{t('Προεπισκόπηση', 'Preview')}</p>
+                    <div inert className="pointer-events-none">
+                      <EventCard event={previewEvent} imageDepth={cardImage.depth} />
+                    </div>
+                  </div>
+                )}
               </Card>
             </div>
           )}

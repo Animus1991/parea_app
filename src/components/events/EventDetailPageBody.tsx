@@ -24,7 +24,7 @@ import { EventDetailQrModal } from './EventDetailQrModal';
 import EventDetailPageContent from './EventDetailPageContent';
 import { LookingForCompanyPanel } from '../buddySeek/LookingForCompanyPanel';
 import { AppSelect } from '../common/AppSelect';
-import { computeMatchScore } from '../../lib/matching';
+import { SharedInterestsChip } from './SharedInterestsChip';
 import { NakamasGoing } from '../outings/NakamasGoing';
 import { EventConditionsSection } from '../conditions/EventConditionsSection';
 import { EventConditionsChip } from '../conditions/EventConditionsChip';
@@ -198,12 +198,8 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
             <Badge variant="outline" icon={<ShieldCheck className="h-3 w-3" />}>{t('Πρόσβαση με επαλήθευση', 'Verified Access')}</Badge>
           )}
 
-          {/* Match score: the same formula as the event card, and the only coloured chip here. */}
-          {currentUser && event.tags && event.tags.length > 0 && (
-            <Badge variant="outline" className="text-accent-strong font-bold bg-accent-soft border-accent/20">
-              {computeMatchScore(currentUser, event)}% {t('Ταίριασμα', 'Match')}
-            </Badge>
-          )}
+          {/* What you share with this event, named on tap. The only coloured chip here. */}
+          {currentUser && <SharedInterestsChip user={currentUser} event={event} />}
         </div>
         <h1 className={cn(APP_TYPO.pageTitle, 'text-ink mb-2 md:mb-0')}>{event.title}</h1>
         <EventDetailPageContent event={event} accent={accent} darkSurface={panelDark} className="mt-4" />

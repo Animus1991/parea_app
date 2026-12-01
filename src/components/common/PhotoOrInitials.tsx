@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 /**
  * A person's photo, or their initials when there is none or it fails to load
@@ -9,13 +9,16 @@ export function PhotoOrInitials({
   src,
   name,
   imgClassName = 'w-full h-full object-cover',
+  fallback,
 }: {
   src?: string | null;
   name: string;
   imgClassName?: string;
+  /** Shown instead of the initials when there is no photo or it fails to load. */
+  fallback?: ReactNode;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  if (!src || failedSrc === src) return <>{name.substring(0, 2)}</>;
+  if (!src || failedSrc === src) return <>{fallback ?? name.substring(0, 2)}</>;
   return (
     <img
       src={src}

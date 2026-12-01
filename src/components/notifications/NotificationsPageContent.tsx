@@ -19,6 +19,7 @@ import { notificationsForUser } from '../../lib/notificationsUtil';
 import { type NotificationDigestWindow } from '../../lib/notificationDigest';
 import { usePendingFeedbackEvents } from '../../hooks/useHomePendingFeedback';
 import { WallActivityPanel } from '../wall/WallActivityPanel';
+import { useWallUnreadCount } from '../../hooks/useWallUnreadCount';
 
 type TabFilter = 'all' | 'unread' | 'matches' | 'messages' | 'system';
 
@@ -102,6 +103,9 @@ export default function NotificationsPageContent() {
   }, [notifications, activeTab, pendingFeedbackIds]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+  // The bell counts wall activity too: the page says the same number and where it comes from.
+  const wallUnread = useWallUnreadCount();
+  const totalUnread = unreadCount + wallUnread;
   const todayNotifs = visibleNotifs.filter((n) => !n.read);
   const earlierNotifs = visibleNotifs.filter((n) => n.read);
   const [earlierLimit, setEarlierLimit] = useState(12);
@@ -285,12 +289,17 @@ export default function NotificationsPageContent() {
             {t('Ειδοποιήσεις', 'Notifications')}
           </h1>
           <p className={cn(APP_TYPO.pageSub, 'mt-1', a.sub)}>
-            {unreadCount > 0
-              ? t(countNoun(unreadCount, 'μη αναγνωσμένη', 'μη αναγνωσμένες'), `${unreadCount} unread`)
-              : t('Τα είδες όλα!', "You're all caught up!")}
+            {totalUnread === 0
+              ? t('Τα είδες όλα!', "You're all caught up!")
+              : unreadCount > 0 && wallUnread > 0
+                ? t(
+                    `${countNoun(totalUnread, 'νέα', 'νέες')} · ${countNoun(unreadCount, 'ειδοποίηση', 'ειδοποιήσεις')} και ${wallUnread} στον τοίχο`,
+                    `${totalUnread} new · ${countNoun(unreadCount, 'notification', 'notifications')} and ${wallUnread} on the wall`,
+                  )
+                : t(countNoun(totalUnread, 'νέα', 'νέες'), `${totalUnread} new`)}
           </p>
         </div>
-        {unreadCount > 0 && (
+        {totalUnread > 0 && (
           <button
             type="button"
             onClick={handleMarkAllRead}

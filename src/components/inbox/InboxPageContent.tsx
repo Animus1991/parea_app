@@ -16,9 +16,10 @@ import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation
 import { EmptyState } from '../common/EmptyState';
 import { cn } from '../../lib/utils';
 import { INBOX_TYPO } from '../../lib/typographyTokens';
-import type { Conversation } from '../../types/chat';
+import type { Conversation, ConversationType } from '../../types/chat';
 import { isEventPast } from '../../lib/eventDisplay';
 import { PhotoOrInitials } from '../common/PhotoOrInitials';
+import { CONVERSATION_TYPE_ICON } from '../chat/conversationTypeIcon';
 import { useInboxConversations } from '../../hooks/useInboxConversations';
 import { canOpenConversation } from '../../lib/chatPermissions';
 
@@ -37,6 +38,7 @@ type InboxRow = {
   conversationId: string;
   canOpen: boolean;
   lockReason?: { el: string; en: string };
+  type?: ConversationType;
 };
 
 export default function InboxPageContent() {
@@ -92,6 +94,7 @@ export default function InboxPageContent() {
           conversationId: c.id,
           canOpen: perm.canRead,
           lockReason: perm.reasonIfLocked,
+          type: c.type,
         };
       });
 
@@ -298,7 +301,19 @@ export default function InboxPageContent() {
                               : 'bg-gradient-to-br from-cyan-400 to-blue-500',
                           )}
                         >
-                          <PhotoOrInitials src={chat.imageUrl} name={chat.title} />
+                          {/* Without a photo, requests, organizers and support show the same icon as the hat inbox, not two letters. */}
+                          <PhotoOrInitials
+                            src={chat.imageUrl}
+                            name={chat.title}
+                            fallback={
+                              chat.type && chat.type !== 'direct'
+                                ? (() => {
+                                    const TypeIcon = CONVERSATION_TYPE_ICON[chat.type];
+                                    return <TypeIcon className="h-5 w-5" aria-hidden />;
+                                  })()
+                                : undefined
+                            }
+                          />
                         </div>
                       </div>
                       <div className="flex-1 min-w-0">
