@@ -131,11 +131,11 @@ export interface TicketReservation {
   unitPrice: number;
   createdAt: string;
   payments: Record<string, 'pending' | 'paid'>;
-  /** Φ29 — the venue's confirmation link and its answer (host's device only). */
+  /** Φ29 — venue confirmation. Host/venue keys stay on the host's device. */
   venue?: {
     holdId: string;
-    hostKey: string;
-    venueKey: string;
+    hostKey?: string;
+    venueKey?: string;
     note?: string;
     decidedAt?: string;
   };

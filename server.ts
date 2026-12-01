@@ -37,8 +37,42 @@ import { listMatches, openSeeAgainDb, sanitizePicks, submitPicks, validSeeAgainI
 import { CallRegistry, iceServersFromEnv, sanitizeCallSignal, type CallMode } from './server/calls.ts';
 import { buildReport, openMetricsDb, recordPing } from './server/loyaltyMetrics.ts';
 import { sanitizePing } from './src/lib/loyaltyCore.ts';
-import { HOLD_ID_PATTERN, cancelHold, createHold, decideHold, openTicketHoldsDb, readHold, sanitizeHoldCard, validKey } from './server/ticketHolds.ts';
 import {
+  addRoomMember,
+  aliases as chatAliases,
+  chatMembersOf,
+  ensureDirectTrusted,
+  ensureGroupTrusted,
+  getRoom,
+  identitiesFor,
+  isChatMember,
+  isChatMemberAny,
+  isChatMemberAsync,
+  isRoomHost,
+  onMemberRemoved,
+  openChatRoomsDb,
+  removeRoomMember,
+  useChatRoomsDb,
+} from './server/chatMembership.ts';
+import {
+  GROUP_ID_PATTERN,
+  HOLD_ID_PATTERN,
+  cancelHold,
+  cancelHoldForGroup,
+  createHold,
+  decideHold,
+  hasActiveGroupHold,
+  linkHoldToGroup,
+  markMemberPaid,
+  markPaidByHostKey,
+  openTicketHoldsDb,
+  readHold,
+  readHoldForMember,
+  sanitizeHoldCard,
+  validKey,
+} from './server/ticketHolds.ts';
+import {
+  CHAT_ID_PATTERN,
   EVENT_ID_PATTERN,
   RateLimiter,
   SECURITY_HEADERS,
@@ -80,6 +114,7 @@ interface RealtimeMessage {
 }
 
 async function startServer() {
+  useChatRoomsDb(openChatRoomsDb());
   const app = express();
   const httpServer = createHttpServer(app);
   // Socket.IO: same origin-policy as HTTP (was `origin: '*'`).
@@ -138,7 +173,7 @@ async function startServer() {
     if (origin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Invite-Key, X-Demo-User, X-Host-Key, X-Venue-Key');
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
@@ -285,12 +320,13 @@ async function startServer() {
   const seeAgainDb = openSeeAgainDb();
   const seeAgainLimiter = new RateLimiter(30, 60_000);
   const demoIdentityAllowed = AUTH.mode === 'off' && (!IS_PRODUCTION || process.env.ALLOW_DEMO_IDENTITY === 'true');
-  const actorId = (req: express.Request, res: express.Response): string | null => {
+  const actorIdentities = (req: express.Request, res: express.Response): string[] => {
     const user = currentUser(res);
-    if (user) return user.anonymous ? null : user.uid;
+    if (user && !user.anonymous) return identitiesFor({ uid: user.uid, email: user.email, emailVerified: user.emailVerified });
     const declared = req.get('X-Demo-User');
-    return demoIdentityAllowed && validSeeAgainId(declared) ? declared : null;
+    return demoIdentityAllowed && validSeeAgainId(declared) ? [declared] : [];
   };
+  const actorId = (req: express.Request, res: express.Response): string | null => actorIdentities(req, res)[0] ?? null;
 
   app.post('/api/see-again/:eventId', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -329,10 +365,151 @@ async function startServer() {
   app.post('/api/ticket-holds', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (limited(holdWriteLimiter, req, res)) return;
-    const card = sanitizeHoldCard((req.body as { card?: unknown } | undefined)?.card);
-    const hostKey = (req.body as { hostKey?: unknown } | undefined)?.hostKey;
+    const body = (req.body ?? {}) as { card?: unknown; hostKey?: unknown; groupId?: unknown };
+    const card = sanitizeHoldCard(body.card);
+    const hostKey = body.hostKey;
     if (!card || !validKey(hostKey)) return res.status(400).json({ error: 'Invalid request' });
+    const groupId = typeof body.groupId === 'string' && GROUP_ID_PATTERN.test(body.groupId) ? body.groupId : undefined;
+    if (groupId) {
+      const identities = actorIdentities(req, res);
+      if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+      if (!isRoomHost(groupId, identities)) return res.status(403).json({ error: 'Not the host' });
+      const members = chatMembersOf(groupId);
+      const hostId = getRoom(groupId)?.hostId;
+      if (!members.length || !hostId) return res.status(403).json({ error: 'Not the host' });
+      if (card.seats !== members.length) return res.status(409).json({ error: 'Roster mismatch' });
+      if (hasActiveGroupHold(holdsDb, groupId)) return res.status(409).json({ error: 'Hold already open' });
+      return res.status(201).json(createHold(holdsDb, { ...card, seats: members.length }, hostKey, new Date(), { groupId, members, hostId }));
+    }
     res.status(201).json(createHold(holdsDb, card, hostKey));
+  });
+  const memberHold = (req: express.Request, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const groupId = String(req.params.groupId);
+    const identities = actorIdentities(req, res);
+    if (!identities.length) return { error: 401 as const, body: { error: 'Sign-in required' } };
+    if (!GROUP_ID_PATTERN.test(groupId)) return { error: 404 as const, body: { error: 'Not found' } };
+    return { identities, groupId };
+  };
+  const liveOf = (groupId: string) => (userId: string) => isChatMember(groupId, userId);
+  app.get('/api/ticket-holds/group/:groupId', (req, res) => {
+    const parsed = memberHold(req, res);
+    if ('error' in parsed) return res.status(parsed.error).json(parsed.body);
+    if (limited(inviteReadLimiter, req, res)) return;
+    const result = readHoldForMember(holdsDb, parsed.groupId, parsed.identities, liveOf(parsed.groupId));
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/group/:groupId/pay', (req, res) => {
+    const parsed = memberHold(req, res);
+    if ('error' in parsed) return res.status(parsed.error).json(parsed.body);
+    if (limited(holdWriteLimiter, req, res)) return;
+    const holdId = (req.body as { holdId?: unknown } | undefined)?.holdId;
+    if (typeof holdId !== 'string' || !HOLD_ID_PATTERN.test(holdId)) return res.status(400).json({ error: 'Hold required' });
+    const result = markMemberPaid(holdsDb, parsed.groupId, parsed.identities, holdId, liveOf(parsed.groupId));
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
+    if (result === 'not_confirmed') return res.status(409).json({ error: 'Not confirmed' });
+    if (result === 'mismatch') return res.status(409).json({ error: 'Hold mismatch' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/group/:groupId/cancel', (req, res) => {
+    const parsed = memberHold(req, res);
+    if ('error' in parsed) return res.status(parsed.error).json(parsed.body);
+    if (limited(holdWriteLimiter, req, res)) return;
+    const holdId = (req.body as { holdId?: unknown } | undefined)?.holdId;
+    if (typeof holdId !== 'string' || !HOLD_ID_PATTERN.test(holdId)) return res.status(400).json({ error: 'Hold required' });
+    const result = cancelHoldForGroup(holdsDb, parsed.groupId, parsed.identities, holdId);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not the host' });
+    if (result === 'mismatch') return res.status(409).json({ error: 'Hold mismatch' });
+    res.json({ ok: true });
+  });
+  app.post('/api/ticket-holds/:id/link', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const host = req.get('X-Host-Key');
+    const groupId = (req.body as { groupId?: unknown } | undefined)?.groupId;
+    const identities = actorIdentities(req, res);
+    if (!HOLD_ID_PATTERN.test(id) || !validKey(host)) return res.status(403).json({ error: 'Host key required' });
+    if (typeof groupId !== 'string' || !GROUP_ID_PATTERN.test(groupId)) return res.status(400).json({ error: 'Invalid group' });
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!isRoomHost(groupId, identities)) return res.status(403).json({ error: 'Not the host' });
+    if (limited(holdWriteLimiter, req, res)) return;
+    const members = chatMembersOf(groupId);
+    const hostId = getRoom(groupId)?.hostId;
+    if (!members.length || !hostId) return res.status(403).json({ error: 'Not the host' });
+    const result = linkHoldToGroup(holdsDb, id, host, groupId, members, hostId);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not your hold' });
+    if (result === 'conflict') return res.status(409).json({ error: 'Already linked' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/:id/pay', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const host = req.get('X-Host-Key');
+    const identities = actorIdentities(req, res);
+    if (!HOLD_ID_PATTERN.test(id) || !validKey(host)) return res.status(403).json({ error: 'Host key required' });
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (limited(holdWriteLimiter, req, res)) return;
+    const result = markPaidByHostKey(holdsDb, id, host, identities[0]);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not your hold' });
+    if (result === 'not_confirmed') return res.status(409).json({ error: 'Not confirmed' });
+    if (result === 'use_group') return res.status(409).json({ error: 'Use group payment' });
+    res.json(result);
+  });
+  const chatRoomLimiter = new RateLimiter(40, 60_000);
+  app.put('/api/chat-rooms/:id', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const identities = actorIdentities(req, res);
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
+    if (limited(chatRoomLimiter, req, res)) return;
+    const kind = (req.body as { kind?: unknown; peerId?: unknown } | undefined)?.kind;
+    const token = bearerToken(req.get('Authorization'));
+    const projectId = AUTH.mode === 'firebase' ? AUTH.projectId : undefined;
+    if (kind === 'direct') {
+      const peerId = (req.body as { peerId?: unknown }).peerId;
+      if (typeof peerId !== 'string') return res.status(400).json({ error: 'Peer required' });
+      const result = await ensureDirectTrusted(id, identities, peerId, { token, projectId });
+      if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
+      if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
+      return res.json({ ok: true });
+    }
+    const result = await ensureGroupTrusted(id, identities[identities.length - 1], { token, projectId, identities });
+    if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
+    res.status(result === 'created' ? 201 : 200).json({ ok: true });
+  });
+  app.post('/api/chat-rooms/:id/members', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const identities = actorIdentities(req, res);
+    const userId = (req.body as { userId?: unknown } | undefined)?.userId;
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!CHAT_ID_PATTERN.test(id) || typeof userId !== 'string') return res.status(400).json({ error: 'Invalid request' });
+    if (limited(chatRoomLimiter, req, res)) return;
+    const result = addRoomMember(id, userId, identities);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden' || result === 'invalid') return res.status(403).json({ error: 'Not allowed' });
+    res.json({ ok: true });
+  });
+  app.delete('/api/chat-rooms/:id/members/:userId', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const userId = String(req.params.userId);
+    const identities = actorIdentities(req, res);
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
+    if (limited(chatRoomLimiter, req, res)) return;
+    const result = removeRoomMember(id, userId, identities);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not allowed' });
+    res.json({ ok: true });
   });
   app.get('/api/ticket-holds/:id', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -615,6 +792,25 @@ async function startServer() {
   // Φ29 — calls: one registry per server; ICE candidates come in bursts.
   const calls = new CallRegistry();
   const signalLimiter = new RateLimiter(300, 10_000);
+  onMemberRemoved((roomId, userId) => {
+    for (const alias of chatAliases(roomId)) {
+      void io.in(alias).fetchSockets().then((sockets) => {
+        for (const sock of sockets) {
+          const ids = (sock.data.identities as string[] | undefined) ?? [];
+          if (!ids.includes(userId)) continue;
+          const rooms = sock.data.joined as Set<string> | undefined;
+          rooms?.delete(alias);
+          rooms?.delete(roomId);
+          sock.leave(alias);
+          sock.leave(`call:${alias}`);
+          if (calls.leave(alias, sock.id)) {
+            io.to(`call:${alias}`).emit('call_peer_left', { conversationId: alias, peerId: sock.id });
+            io.to(alias).emit('call_state', calls.state(alias));
+          }
+        }
+      });
+    }
+  });
   // With Firebase configured the socket identity is the verified uid; a
   // self-declared userId is only honoured in demo mode (no project id).
   io.use(async (socket, next) => {
@@ -627,45 +823,66 @@ async function startServer() {
   io.on('connection', (socket) => {
     const verified = socket.data.user as AuthUser | null;
     const declared = (socket.handshake.auth as { userId?: unknown } | undefined)?.userId;
-    const userId = verified
-      ? verified.uid
+    const identities = verified
+      ? identitiesFor({ uid: verified.uid, email: verified.email, emailVerified: verified.emailVerified })
       : AUTH.mode === 'off' && typeof declared === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(declared)
-        ? declared
-        : undefined;
+        ? [declared]
+        : [];
+    const userId = identities[0];
     const joined = new Set<string>();
+    socket.data.identities = identities;
+    socket.data.joined = joined;
+    socket.data.userId = userId;
+    const handshakeToken = typeof (socket.handshake.auth as { token?: unknown } | undefined)?.token === 'string'
+      ? ((socket.handshake.auth as { token: string }).token)
+      : null;
+    const projectId = AUTH.mode === 'firebase' ? AUTH.projectId : undefined;
+    const admitChat = async (conversationId: unknown): Promise<string | null> => {
+      const check = checkChatJoin(conversationId, userId, joined, (id) => isChatMemberAny(id, identities));
+      if (check.ok) return conversationId as string;
+      if (check.reason !== 'membership' || !userId || typeof conversationId !== 'string' || !handshakeToken || !projectId) {
+        return null;
+      }
+      return (await isChatMemberAsync(conversationId, userId, { token: handshakeToken, projectId, identities }))
+        ? conversationId
+        : null;
+    };
 
-    socket.on('join_room', (conversationId: unknown) => {
-      // Require a known identity; optional membership lookup can be wired when
-      // Firestore memberIds writers ship (see docs/SECURITY_HARDENING.md).
-      const check = checkChatJoin(conversationId, userId, joined);
-      if (!check.ok) return;
-      joined.add(conversationId as string);
-      socket.join(conversationId as string);
+    socket.on('join_room', async (conversationId: unknown) => {
+      const id = await admitChat(conversationId);
+      if (!id) return;
+      joined.add(id);
+      socket.join(id);
       // A call already going on in this chat shows up at once.
-      const state = calls.state(conversationId as string);
+      const state = calls.state(id);
       if (state.count > 0) socket.emit('call_state', state);
     });
 
     // ── Φ29 group calls: relay WebRTC signaling between people in the same chat.
     const callState = (conversationId: string) => io.to(conversationId).emit('call_state', calls.state(conversationId));
-    socket.on('call_join', (data: unknown) => {
+    socket.on('call_join', async (data: unknown) => {
       const d = (data ?? {}) as { conversationId?: unknown; mode?: unknown };
       const conversationId = typeof d.conversationId === 'string' ? d.conversationId : '';
-      if (!userId || !joined.has(conversationId)) return socket.emit('call_error', { conversationId, reason: 'not_member' });
+      const id = await admitChat(conversationId);
+      if (!userId || !id) return socket.emit('call_error', { conversationId, reason: 'not_member' });
+      // Signaling subscription is independent of the text transport.
+      joined.add(id);
+      socket.join(id);
       const mode: CallMode = d.mode === 'audio' ? 'audio' : 'video';
-      const result = calls.join(conversationId, { peerId: socket.id, userId, mode, joinedAt: Date.now() });
-      if (!result.ok) return socket.emit('call_error', { conversationId, reason: 'full' });
-      socket.join(`call:${conversationId}`);
-      socket.emit('call_peers', { conversationId, peers: result.peers.map(({ peerId, userId: uid }) => ({ peerId, userId: uid })) });
-      socket.to(`call:${conversationId}`).emit('call_peer_joined', { conversationId, peerId: socket.id, userId });
-      callState(conversationId);
+      const result = calls.join(id, { peerId: socket.id, userId, mode, joinedAt: Date.now() });
+      if (!result.ok) return socket.emit('call_error', { conversationId: id, reason: 'full' });
+      socket.join(`call:${id}`);
+      socket.emit('call_peers', { conversationId: id, peers: result.peers.map(({ peerId, userId: uid }) => ({ peerId, userId: uid })) });
+      socket.to(`call:${id}`).emit('call_peer_joined', { conversationId: id, peerId: socket.id, userId });
+      callState(id);
     });
     socket.on('call_signal', (data: unknown) => {
       const d = (data ?? {}) as { conversationId?: unknown; to?: unknown; signal?: unknown };
       const conversationId = typeof d.conversationId === 'string' ? d.conversationId : '';
       const to = typeof d.to === 'string' ? d.to : '';
       // Both ends must be in this call; the sender's identity is the server's, never the client's.
-      if (!userId || !calls.has(conversationId, socket.id) || !calls.has(conversationId, to)) return;
+      if (!userId || !isChatMemberAny(conversationId, identities)) return;
+      if (!calls.has(conversationId, socket.id) || !calls.has(conversationId, to)) return;
       if (signalLimiter.hit(socket.id) !== null) return;
       const signal = sanitizeCallSignal(d.signal);
       if (!signal) return;
@@ -695,8 +912,12 @@ async function startServer() {
         verified && data && typeof data === 'object' ? { ...(data as Record<string, unknown>), senderId: verified.uid } : data;
       const check = checkChatSend(payload, userId, joined);
       if (!check.ok) return;
-      if (chatLimiter.hit(socket.id) !== null) return;
       const d = data as { conversationId: string; body: string };
+      if (!isChatMemberAny(d.conversationId, identities)) {
+        joined.delete(d.conversationId);
+        return;
+      }
+      if (chatLimiter.hit(socket.id) !== null) return;
       const msg: RealtimeMessage = {
         id: `rt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         conversationId: d.conversationId,

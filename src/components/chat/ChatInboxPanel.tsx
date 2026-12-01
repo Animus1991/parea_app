@@ -144,7 +144,7 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
                         onClick={() => {
                           const group = c.groupId ? groups.find((g) => g.id === c.groupId) : undefined;
                           const id = group && c.type === 'event_group'
-                            ? ensureEventGroupConversation({ groupId: group.id, eventId: group.eventId, title: c.title, participantUserIds: group.members, meetingPoint: group.meetingPoint })
+                            ? ensureEventGroupConversation({ groupId: group.id, eventId: group.eventId, title: c.title, participantUserIds: group.members, meetingPoint: group.meetingPoint, selfUserId: viewer?.id })
                             : c.id;
                           openConversation(id);
                         }}

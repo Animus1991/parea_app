@@ -771,6 +771,7 @@ const messageAction: CopilotAction = {
       title: target.event.title,
       participantUserIds: target.group.members,
       meetingPoint: target.group.meetingPoint,
+      selfUserId: s.currentUser.id,
     });
     chat.sendMessage(conversationId, text, s.currentUser.id);
     return {
