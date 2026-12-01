@@ -528,7 +528,7 @@ export default function GroupChatPageContent() {
                             <Images className="h-4 w-4" aria-hidden /> {t('Πολυμέσα και ιστορίες', 'Media and stories')}
                           </button>
                           {event && (
-                            <div role="none" className="px-2 py-1">
+                            <div role="none">
                               <ChatIcebreakers
                                 eventTitle={event.title}
                                 interests={currentUser?.interests ?? []}

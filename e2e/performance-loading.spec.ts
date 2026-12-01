@@ -17,7 +17,7 @@ test('forming sheet and desktop rail load only when needed', async ({ page }) =>
   const rail = page.getByRole('complementary', { name: /Βρες Nakamas|Find Nakamas/ });
   await expect(rail).toBeVisible();
   expect(modules.some((url) => url.includes('/PlansFormingSidebar.tsx'))).toBe(true);
-  await rail.getByRole('button', { name: /Κλείσιμο sidebar|Close sidebar/ }).click();
+  await rail.getByRole('button', { name: /Κλείσιμο πλαϊνής στήλης|Close sidebar/ }).click();
   await page.getByRole('button', { name: /Βρες Nakamas — παρέα|Find Nakamas — company/ }).click();
   await expect(rail).toBeVisible();
 });

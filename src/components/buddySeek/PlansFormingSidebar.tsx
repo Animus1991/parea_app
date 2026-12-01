@@ -75,7 +75,7 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
               'shrink-0 min-h-9 min-w-9 rounded-full flex items-center justify-center',
               isDark ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-gray-200/70 text-gray-500',
             )}
-            aria-label={t('Κλείσιμο sidebar', 'Close sidebar')}
+            aria-label={t('Κλείσιμο πλαϊνής στήλης', 'Close sidebar')}
             title={t('Κλείσιμο', 'Close')}
           >
             <PanelRightClose className="w-4 h-4" />

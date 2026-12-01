@@ -77,7 +77,7 @@ test.describe('Find Nakamas', () => {
     await expect(rail).toBeVisible({ timeout: 15_000 });
     await expect(rail.getByRole('heading', { name: /Βρες Nakamas|Find Nakamas/ })).toBeVisible();
     await expect(rail.getByRole('button', { name: /Άνοιγμα Βρες Nakamas|Open Find Nakamas/ })).toBeVisible();
-    await expect(rail.getByRole('button', { name: /Κλείσιμο sidebar|Close sidebar/ })).toBeVisible();
+    await expect(rail.getByRole('button', { name: /Κλείσιμο πλαϊνής στήλης|Close sidebar/ })).toBeVisible();
     await expect(rail.getByText('Koukaki, Athens')).toHaveCount(0);
     await expect(rail.getByText('Καφές στο Κουκάκι')).toHaveCount(0);
     await expect(rail.getByRole('button', { name: /Αίτημα συμμετοχής|Ask to join/ }).first()).toBeVisible();
