@@ -42,6 +42,7 @@ export const routeLoaders = {
   collections: () => import('../pages/Collections'),
   tags: () => import('../pages/Tags'),
   invitePublic: () => import('../pages/InvitePublic'),
+  inviteReply: () => import('../pages/InviteReply'),
   organizerEmbed: () => import('../pages/OrganizerEmbed'),
 } as const;
 
@@ -82,6 +83,7 @@ const PATH_KEYS: Array<[RegExp, RouteKey]> = [
   [/^\/night\//, 'ourNight'],
   [/^\/collections(\/|$)/, 'collections'],
   [/^\/tags(\/|$)/, 'tags'],
+  [/^\/i\/[^/]+\/r$/, 'inviteReply'],
   [/^\/i\//, 'invitePublic'],
   [/^\/embed\/organizer\//, 'organizerEmbed'],
   [/^\/admin$/, 'adminDashboard'],

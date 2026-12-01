@@ -2025,7 +2025,7 @@ const inviteFriendsAction: CopilotAction = {
     if (found.group.members.length >= found.group.targetSize) return fail('Η ομάδα είναι πλήρης.', 'The group is full.');
     const id = state().createPlanInvite(found.group.id);
     if (!id) return fail('Δεν μπόρεσα να φτιάξω πρόσκληση.', 'I could not create an invite.');
-    const url = `${typeof window !== 'undefined' ? window.location.origin : ''}/i/${id}`;
+    const url = state().planInviteLink(id, typeof window !== 'undefined' ? window.location.origin : '');
     return {
       ok: true,
       el: `Ο σύνδεσμος πρόσκλησης για «${found.event.title}»: ${url}\nΟι φίλοι σου απαντούν χωρίς λογαριασμό· τα ονόματα τα βλέπεις μόνο εσύ.`,

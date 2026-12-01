@@ -5,21 +5,11 @@
  * logged for a missing API — that is an expected state, not a fault.
  */
 import { jsonInit as json, softCall as call } from './softApi';
+import type { InviteCard } from '../lib/inviteCard';
 import type { InviteResponse } from '../types/outings';
 
-export interface InviteCardDto {
-  eventId: string;
-  eventTitle: string;
-  date: string;
-  time: string;
-  area: string;
-  category: string;
-  coverId: string;
-  hostFirstName: string;
-  members: number;
-  targetSize: number;
-  closed: boolean;
-}
+/** The public card — one definition for app, link and server (src/lib/inviteCard.ts). */
+export type InviteCardDto = InviteCard;
 
 export interface PublicInviteDto {
   card: InviteCardDto;

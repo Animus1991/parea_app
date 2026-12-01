@@ -77,6 +77,11 @@ export interface PlanInvite {
   hostKey?: string;
   /** Φ28 — last time the invite card reached the server (absent = this device only). */
   remoteSyncedAt?: string;
+  /**
+   * Φ29 — travels inside the invite link; a reply link must carry it back, so
+   * only people who received the invite can answer when there is no server.
+   */
+  replyToken?: string;
 }
 
 export interface InviteResponse {

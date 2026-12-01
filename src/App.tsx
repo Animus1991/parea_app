@@ -55,11 +55,12 @@ const OurNight = lazy(routeLoaders.ourNight);
 const Collections = lazy(routeLoaders.collections);
 const Tags = lazy(routeLoaders.tags);
 const InvitePublic = lazy(routeLoaders.invitePublic);
+const InviteReply = lazy(routeLoaders.inviteReply);
 const OrganizerEmbed = lazy(routeLoaders.organizerEmbed);
 
 /** Pages anyone with the link may open, without an account (Φ27). */
 function isPublicPath(pathname: string): boolean {
-  return /^\/i\/[^/]+$/.test(pathname) || /^\/embed\/organizer\/[^/]+$/.test(pathname);
+  return /^\/i\/[^/]+(\/r)?$/.test(pathname) || /^\/embed\/organizer\/[^/]+$/.test(pathname);
 }
 
 export default function App() {
@@ -107,6 +108,7 @@ export default function App() {
         <Suspense fallback={<PageLoading />}>
           <Routes location={location} key={location.pathname}>
             <Route path="/i/:inviteId" element={<ErrorBoundary><InvitePublic /></ErrorBoundary>} />
+            <Route path="/i/:inviteId/r" element={<ErrorBoundary><InviteReply /></ErrorBoundary>} />
             <Route path="/embed/organizer/:id" element={<ErrorBoundary><OrganizerEmbed /></ErrorBoundary>} />
           </Routes>
         </Suspense>

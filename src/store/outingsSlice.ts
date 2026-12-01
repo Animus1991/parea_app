@@ -37,6 +37,7 @@ import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOut
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
 import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
 import { matchKey, mutualAmong, type SeeAgainMatch } from '../lib/seeAgainCore';
+import { decodeReplyFragment, inviteShareUrl, newReplyToken, type InviteCard, type InviteReply } from '../lib/inviteCard';
 
 /** Check-in opens 2 h before the start and closes 6 h after it (demo mode: always open). */
 export const CHECKIN_OPENS_BEFORE_MS = 2 * 3_600_000;
@@ -105,8 +106,17 @@ export interface OutingsSlice {
   createPlanInvite: (groupId: string, coverId?: string) => string | null;
   setPlanInviteCover: (inviteId: string, coverId: string) => void;
   respondToPlanInvite: (inviteId: string, name: string, status: InviteResponse['status']) => InviteResponse | null;
+  /** Φ29 — the public card for this invite (area only, counts only), or null. */
+  planInviteCard: (inviteId: string) => InviteCard | null;
+  /** Φ29 — the link to share: it carries the card, so it opens on any device. */
+  planInviteLink: (inviteId: string, origin: string) => string;
   /** Φ28 — publish the invite card to the server so the link opens on other devices. */
   syncPlanInvite: (inviteId: string) => Promise<boolean>;
+  /**
+   * Φ29 — a guest's answer that came back as a reply link (no server). Counts
+   * only on the inviting device and only with the invite's reply token.
+   */
+  receiveInviteReply: (inviteId: string, hash: string) => InviteReplyOutcome;
   /** Φ28 — fetch answers given on other devices (host only). Returns how many were new or changed. */
   pullInviteResponses: (inviteId: string) => Promise<number>;
   setPreMeet: (groupId: string, venueId: string | null, minutesBefore?: number) => void;
@@ -137,6 +147,12 @@ export interface OutingsSlice {
   applySeeAgainMatches: (matches: SeeAgainMatch[]) => string[];
   /** Ask the server for matches made on other devices (e.g. they answered later). */
   syncSeeAgainMatches: () => Promise<number>;
+}
+
+export interface InviteReplyOutcome {
+  result: 'recorded' | 'updated' | 'not_here' | 'invalid' | 'closed';
+  reply?: InviteReply;
+  groupId?: string;
 }
 
 export interface SeeAgainResult {
@@ -506,6 +522,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         createdAt: new Date().toISOString(),
         responses: [],
         hostKey: newHostKey(),
+        replyToken: newReplyToken(),
       };
       set((st) => ({ planInvites: [...st.planInvites, invite] }));
       return invite.id;
@@ -548,44 +565,71 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       return response;
     },
 
+    planInviteCard: (inviteId) => {
+      const s = get();
+      const invite = s.planInvites.find((i) => i.id === inviteId);
+      const group = invite && s.groups.find((g) => g.id === invite.groupId);
+      const event = invite && s.events.find((e) => e.id === invite.eventId);
+      if (!invite || !group || !event) return null;
+      const host = s.users.find((u) => u.id === invite.hostId) ?? (s.currentUser?.id === invite.hostId ? s.currentUser : null);
+      return {
+        eventId: event.id,
+        eventTitle: event.title,
+        date: event.date,
+        time: event.time,
+        // The area only — never the exact spot or the meeting point.
+        area: event.locationArea,
+        category: event.category,
+        coverId: invite.coverId,
+        hostFirstName: (host?.name ?? '').split(' ')[0],
+        members: group.members.length,
+        targetSize: group.targetSize,
+        closed: group.status === 'cancelled' || group.status === 'completed' || event.status === 'cancelled' || Boolean(group.checkInClosedAt),
+      };
+    },
+
+    planInviteLink: (inviteId, origin) => {
+      const invite = get().planInvites.find((i) => i.id === inviteId);
+      return inviteShareUrl(origin, inviteId, get().planInviteCard(inviteId), invite?.replyToken);
+    },
+
     syncPlanInvite: async (inviteId) => {
       const s = get();
       const me = s.currentUser;
       let invite = s.planInvites.find((i) => i.id === inviteId);
       if (!me || !invite || invite.hostId !== me.id) return false;
-      const group = s.groups.find((g) => g.id === invite!.groupId);
-      const event = s.events.find((e) => e.id === invite!.eventId);
-      if (!group || !event) return false;
-      if (!invite.hostKey) {
-        // Invites made before Φ28 (and the demo seed) get their key on first sync.
-        const hostKey = newHostKey();
-        set((st) => ({ planInvites: st.planInvites.map((i) => (i.id === inviteId ? { ...i, hostKey } : i)) }));
-        invite = { ...invite, hostKey };
+      if (!invite.hostKey || !invite.replyToken) {
+        // Invites made before Φ28/Φ29 (and the demo seed) get their keys on first sync.
+        const hostKey = invite.hostKey ?? newHostKey();
+        const replyToken = invite.replyToken ?? newReplyToken();
+        set((st) => ({ planInvites: st.planInvites.map((i) => (i.id === inviteId ? { ...i, hostKey, replyToken } : i)) }));
+        invite = { ...invite, hostKey, replyToken };
       }
-      const ok = await publishInvite(
-        invite.id,
-        {
-          eventId: event.id,
-          eventTitle: event.title,
-          date: event.date,
-          time: event.time,
-          // The area only — never the exact spot or the meeting point.
-          area: event.locationArea,
-          category: event.category,
-          coverId: invite.coverId,
-          hostFirstName: me.name.split(' ')[0],
-          members: group.members.length,
-          targetSize: group.targetSize,
-          closed: group.status === 'cancelled' || group.status === 'completed' || event.status === 'cancelled' || Boolean(group.checkInClosedAt),
-        },
-        invite.hostKey!,
-      );
+      const card = get().planInviteCard(inviteId);
+      if (!card) return false;
+      const ok = await publishInvite(invite.id, card, invite.hostKey!);
       // A failed attempt changes nothing: an invite published earlier is still on the server.
       if (ok) {
         const remoteSyncedAt = new Date().toISOString();
         set((st) => ({ planInvites: st.planInvites.map((i) => (i.id === inviteId ? { ...i, remoteSyncedAt } : i)) }));
       }
       return ok;
+    },
+
+    receiveInviteReply: (inviteId, hash) => {
+      const decoded = decodeReplyFragment(hash);
+      if (!decoded) return { result: 'invalid' };
+      const s = get();
+      const invite = s.planInvites.find((i) => i.id === inviteId);
+      // Only the inviting device holds the invite (and its token).
+      if (!invite || !s.currentUser || invite.hostId !== s.currentUser.id) return { result: 'not_here', reply: decoded.reply };
+      if (!invite.replyToken || invite.replyToken !== decoded.replyToken) return { result: 'invalid' };
+      const card = get().planInviteCard(inviteId);
+      if (card?.closed) return { result: 'closed', reply: decoded.reply, groupId: invite.groupId };
+      const existed = invite.responses.some((r) => r.name.toLocaleLowerCase('el') === decoded.reply.name.toLocaleLowerCase('el'));
+      const saved = get().respondToPlanInvite(inviteId, decoded.reply.name, decoded.reply.status);
+      if (!saved) return { result: 'invalid' };
+      return { result: existed ? 'updated' : 'recorded', reply: decoded.reply, groupId: invite.groupId };
     },
 
     pullInviteResponses: async (inviteId) => {

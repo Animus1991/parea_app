@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useStore } from './index';
 import { currentCheckInCode, checkInPayload } from '../lib/checkIn';
 import { isLiveCatalogEvent } from '../lib/eventDisplay';
+import { decodeCardFragment, inviteReplyUrl } from '../lib/inviteCard';
 
 function reset() {
   useStore.getState().enterDemoMode();
@@ -158,6 +159,35 @@ describe('outings in the store (Φ27)', () => {
     expect(after.followedOrganizerIds).toEqual([]);
     expect(after.strikes.map((x) => x.id)).toEqual(['st_seed_u3']);
     expect(after.users.find((u) => u.id === 'u1')!.selfieVerified).toBeFalsy();
+  });
+});
+
+describe('invites without a server: the reply link (Φ29)', () => {
+  beforeEach(reset);
+
+  it('counts a reply link on the inviting device only, with the right token, once per name', async () => {
+    const s = useStore.getState();
+    const id = s.createPlanInvite('g-nn1')!;
+    await useStore.getState().syncPlanInvite(id); // no API in unit tests: keys stay local
+    const invite = useStore.getState().planInvites.find((i) => i.id === id)!;
+    expect(invite.replyToken).toMatch(/^[a-f0-9]{16}$/);
+    const link = useStore.getState().planInviteLink(id, 'https://x');
+    expect(decodeCardFragment(new URL(link).hash)?.card.eventId).toBe(invite.eventId);
+
+    const reply = (name: string, status: 'going' | 'maybe' | 'no', token = invite.replyToken!) =>
+      new URL(inviteReplyUrl('https://x', id, { name, status, at: new Date().toISOString() }, token)).hash;
+    const before = invite.responses.length; // the seed invite already has two answers
+    expect(useStore.getState().receiveInviteReply(id, reply('Μαρίνα', 'maybe')).result).toBe('recorded');
+    expect(useStore.getState().receiveInviteReply(id, reply('μαρίνα', 'going')).result).toBe('updated');
+    const answers = useStore.getState().planInvites.find((i) => i.id === id)!.responses;
+    expect(answers).toHaveLength(before + 1);
+    expect(answers.find((r) => r.name === 'μαρίνα' || r.name === 'Μαρίνα')?.status).toBe('going');
+    // A forged token, or garbage, changes nothing.
+    expect(useStore.getState().receiveInviteReply(id, reply('Εύα', 'going', 'ffffffffffffffff')).result).toBe('invalid');
+    expect(useStore.getState().receiveInviteReply(id, '#a=@@').result).toBe('invalid');
+    // Another device (no such invite) is told where to open it.
+    expect(useStore.getState().receiveInviteReply('inv_elsewhere', reply('Εύα', 'going')).result).toBe('not_here');
+    expect(useStore.getState().planInvites.find((i) => i.id === id)!.responses).toHaveLength(before + 1);
   });
 });
 

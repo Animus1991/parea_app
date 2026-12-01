@@ -51,6 +51,39 @@ test.describe('Group outings', () => {
     await expect(page.getByText(/Δήμητρα · ίσως|Δήμητρα · maybe/)).toBeVisible();
   });
 
+  test('without a server an invite still opens on any device, and the answer comes back by link (Φ29)', async ({ page, browser, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await enterDemoGuest(page);
+    await page.goto('/night/g2');
+    await page.getByRole('button', { name: /Φτιάξε σύνδεσμο πρόσκλησης|Create invite link/ }).click();
+    await page.getByRole('button', { name: /Αντιγραφή συνδέσμου|Copy link/ }).click();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    // The card travels in the #fragment, which no server ever sees.
+    expect(link).toMatch(/\/i\/inv_[a-f0-9]{24}#c=[A-Za-z0-9_-]+$/);
+    await expect(page.getByText(/την απάντηση ως σύνδεσμο|answer back as a link/)).toBeVisible();
+
+    // A friend's phone: no account, no copy of the invite, no server.
+    const guest = await browser.newContext();
+    const gp = await guest.newPage();
+    await gp.goto(link);
+    await expect(gp.getByRole('heading', { level: 1 })).toContainText(/Πρόσκληση|Invitation/);
+    await gp.getByLabel(/Το όνομά σου|Your name/).fill('Μαρίνα');
+    await gp.getByRole('button', { name: /Στείλε απάντηση|Send answer/ }).click();
+    await expect(gp.getByText(/Ένα βήμα ακόμα|One more step/)).toBeVisible();
+    const reply = await gp.getByLabel(/Σύνδεσμος απάντησης|Reply link/).inputValue();
+    expect(reply).toMatch(/\/i\/inv_[a-f0-9]{24}\/r#a=[A-Za-z0-9_-]+$/);
+    // Opened anywhere but the inviting device, it says where it belongs.
+    await gp.goto(reply);
+    await expect(gp.getByRole('status').filter({ hasText: /για όποιον έστειλε την πρόσκληση|for whoever sent the invite/ })).toBeVisible();
+    await guest.close();
+
+    // The host opens it: the answer counts, once.
+    await page.goto(reply);
+    await expect(page.getByRole('status').filter({ hasText: /καταχωρήθηκε|answer is in/ })).toContainText(/Μαρίνα/);
+    await page.getByRole('link', { name: /Δες όλες τις απαντήσεις|See all answers/ }).click();
+    await expect(page.getByText(/Μαρίνα · έρχεται|Μαρίνα · going/)).toBeVisible();
+  });
+
   test('women & non-binary groups open after the profile says so', async ({ page }) => {
     await enterDemoGuest(page);
     await page.goto('/events/nn2/join?groupId=g-nn2');
