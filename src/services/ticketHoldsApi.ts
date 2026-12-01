@@ -31,7 +31,18 @@ const asView = (body: unknown): HoldViewDto | null => {
 
 export type CreateHoldResult =
   | { ok: true; id: string; venueKey: string }
-  | { ok: false; reason: 'offline' | 'denied' | 'conflict' | 'error' };
+  | { ok: false; reason: 'offline' | 'denied' | 'error' }
+  | { ok: false; reason: 'conflict'; seats: number; members: string[] };
+
+export function parseRosterConflict(status: number, body: unknown): { seats: number; members: string[] } | null {
+  if (status !== 409) return null;
+  const b = body as { error?: unknown; seats?: unknown; members?: unknown } | null;
+  if (b?.error !== 'Roster mismatch') return null;
+  const members = Array.isArray(b.members) ? b.members.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+  const seats = typeof b.seats === 'number' && Number.isInteger(b.seats) && b.seats > 0 ? b.seats : members.length;
+  if (!members.length && seats < 1) return null;
+  return { seats: members.length || seats, members };
+}
 
 export async function createVenueHold(
   card: HoldCardDto,
@@ -46,9 +57,8 @@ export async function createVenueHold(
   const b = res.body as { id?: unknown; venueKey?: unknown } | null | undefined;
   if (res.status === 201 && typeof b?.id === 'string' && typeof b.venueKey === 'string') return { ok: true, id: b.id, venueKey: b.venueKey };
   if (res.status === 401 || res.status === 403) return { ok: false, reason: 'denied' };
-  if (res.status === 409 && (res.body as { error?: unknown } | null)?.error === 'Roster mismatch') {
-    return { ok: false, reason: 'conflict' };
-  }
+  const conflict = parseRosterConflict(res.status, res.body);
+  if (conflict) return { ok: false, reason: 'conflict', ...conflict };
   return { ok: false, reason: 'error' };
 }
 

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   addRoomMember,
+  applyAuthoritativeMembers,
   chatMembersOf,
   ensureDirect,
   ensureDirectTrusted,
@@ -10,6 +11,7 @@ import {
   identitiesFor,
   isChatMember,
   isChatMemberAny,
+  isChatMemberAsync,
   isRoomHost,
   onMemberRemoved,
   openChatRoomsDb,
@@ -132,6 +134,41 @@ describe('chat membership for calls and rooms', () => {
     });
   });
 
+  it('drops members Firestore removed instead of only merging adds', async () => {
+    rememberChatMembers('g_fb_revoke', ['real-host', 'departed']);
+    const seen: string[] = [];
+    const off = onMemberRemoved((roomId, userId) => seen.push(`${roomId}:${userId}`));
+    setFirestoreRoomLookupForTests(async () => ['real-host', 'still-here']);
+    await expect(
+      ensureGroupTrusted('g_fb_revoke', 'real-host', { token: 't', projectId: 'p', identities: ['real-host'] }),
+    ).resolves.toBe('exists');
+    expect(chatMembersOf('g_fb_revoke').sort()).toEqual(['real-host', 'still-here']);
+    expect(isChatMember('g_fb_revoke', 'departed')).toBe(false);
+    expect(seen).toEqual(['g_fb_revoke:departed']);
+    off();
+  });
+
+  it('admits a Firestore member who is missing from an existing local room, then signals from that roster', async () => {
+    rememberChatMembers('g_fb_call', ['host']);
+    setFirestoreRoomLookupForTests(async () => ['host', 'guest']);
+    await expect(
+      isChatMemberAsync('g_fb_call', 'guest', { token: 't', projectId: 'p', identities: ['guest'] }),
+    ).resolves.toBe(true);
+    expect(isChatMemberAny('g_fb_call', ['guest'])).toBe(true);
+    expect(chatMembersOf('g_fb_call').sort()).toEqual(['guest', 'host']);
+    expect(isChatMemberAny('g_fb_call', ['guest'])).toBe(true);
+  });
+
+  it('invalidates a revoked Firebase member so later admission and signaling fail', async () => {
+    rememberChatMembers('g_fb_signal', ['host', 'guest']);
+    setFirestoreRoomLookupForTests(async () => ['host']);
+    await expect(
+      isChatMemberAsync('g_fb_signal', 'guest', { token: 't', projectId: 'p', identities: ['guest'] }),
+    ).resolves.toBe(false);
+    expect(isChatMemberAny('g_fb_signal', ['guest'])).toBe(false);
+    expect(applyAuthoritativeMembers('g_fb_signal', ['host']).members.has('guest')).toBe(false);
+  });
+
   it('refuses to create a local room that would skip Firebase membership', async () => {
     setFirestoreRoomLookupForTests(async () => ['real-host', 'real-member']);
     await expect(
@@ -146,6 +183,14 @@ describe('chat membership for calls and rooms', () => {
       ensureDirectTrusted('dm_fb_skip', ['attacker'], 'peer', { token: 't', projectId: 'p' }),
     ).resolves.toBe('forbidden');
     expect(isChatMember('dm_fb_skip', 'attacker')).toBe(false);
+  });
+
+  it('does not re-enroll a departed member from a stale local roster', () => {
+    rememberChatMembers('g_stale_sync', ['u1', 'u2']);
+    expect(removeRoomMember('g_stale_sync', 'u2', ['u2'])).toBe('ok');
+    expect(addRoomMember('g_stale_sync', 'u2', ['u2'])).toBe('forbidden');
+    expect(isChatMember('g_stale_sync', 'u2')).toBe(false);
+    expect(addRoomMember('g_stale_sync', 'u2', ['u1'])).toBe('ok');
   });
 
   it('drops a departed member from the live roster used for holds', () => {

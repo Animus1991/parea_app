@@ -183,6 +183,30 @@ export function rememberChatMembers(conversationId: string, userIds: readonly st
   });
 }
 
+/** Replace the local roster with an authoritative one. People who were dropped are kicked. */
+export function applyAuthoritativeMembers(
+  conversationId: string,
+  memberIds: readonly string[],
+  opts?: { kind?: ChatRoom['kind'] },
+): ChatRoom {
+  const next = new Set(memberIds.filter((id) => USER_ID.test(id)));
+  const existing = getRoom(conversationId);
+  const kind = opts?.kind ?? existing?.kind ?? (conversationId.includes('dm') ? 'direct' : 'group');
+  const hostId =
+    kind === 'direct' ? null : existing?.hostId && next.has(existing.hostId) ? existing.hostId : ([...next][0] ?? null);
+  const removed = existing ? [...existing.members].filter((id) => !next.has(id)) : [];
+  const room = existing ?? { id: conversationId, kind, hostId, members: new Set<string>() };
+  room.kind = kind;
+  room.hostId = hostId;
+  for (const id of [...room.members]) if (!next.has(id)) room.members.delete(id);
+  for (const id of next) room.members.add(id);
+  putRoom(room);
+  for (const userId of removed) {
+    for (const hook of memberRemovedHooks) hook(room.id, userId);
+  }
+  return room;
+}
+
 export function ensureGroup(id: string, hostId: string): 'created' | 'exists' | 'invalid' {
   if (!ROOM_ID.test(id) || !USER_ID.test(hostId)) return 'invalid';
   const existing = getRoom(id);
@@ -234,15 +258,10 @@ export async function ensureGroupTrusted(
   if (opts?.token && opts.projectId) {
     const remote = await firestoreLookup(id, opts.token, opts.projectId);
     if (remote !== 'missing') {
+      const existed = Boolean(getRoom(id));
+      applyAuthoritativeMembers(id, remote, { kind: 'group' });
       if (!identities.some((i) => remote.includes(i))) return 'forbidden';
-      const existing = getRoom(id);
-      if (existing) {
-        for (const member of remote) existing.members.add(member);
-        persistRoom(existing);
-      } else {
-        putRoom({ id, kind: 'group', hostId: remote[0] ?? hostId, members: new Set(remote) });
-      }
-      return existing ? 'exists' : 'created';
+      return existed ? 'exists' : 'created';
     }
   }
   return ensureGroup(id, hostId);
@@ -306,18 +325,12 @@ export async function ensureDirectTrusted(
   if (opts?.token && opts.projectId) {
     const remote = await firestoreLookup(id, opts.token, opts.projectId);
     if (remote !== 'missing') {
+      applyAuthoritativeMembers(id, remote, { kind: 'direct' });
       if (!actorIds.some((a) => remote.includes(a))) return 'forbidden';
-      const existing = getRoom(id);
-      if (!existing) putRoom({ id, kind: 'direct', hostId: null, members: new Set(remote) });
       return 'ok';
     }
   }
   return ensureDirect(id, actorIds, peerId);
-}
-
-async function firestoreHasMember(projectId: string, conversationId: string, userIds: readonly string[], token: string): Promise<boolean> {
-  const remote = await firestoreLookup(conversationId, token, projectId);
-  return remote !== 'missing' && userIds.some((id) => remote.includes(id));
 }
 
 export async function isChatMemberAsync(
@@ -326,7 +339,12 @@ export async function isChatMemberAsync(
   opts?: { token?: string | null; projectId?: string; identities?: readonly string[] },
 ): Promise<boolean> {
   const identities = opts?.identities?.length ? opts.identities : [userId];
-  if (isChatMemberAny(conversationId, identities)) return true;
-  if (opts?.token && opts.projectId) return firestoreHasMember(opts.projectId, conversationId, identities, opts.token);
-  return false;
+  if (opts?.token && opts.projectId) {
+    const remote = await firestoreLookup(conversationId, opts.token, opts.projectId);
+    if (remote !== 'missing') {
+      applyAuthoritativeMembers(conversationId, remote);
+      return identities.some((id) => remote.includes(id));
+    }
+  }
+  return isChatMemberAny(conversationId, identities);
 }

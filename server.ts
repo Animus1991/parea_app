@@ -377,7 +377,9 @@ async function startServer() {
       const members = chatMembersOf(groupId);
       const hostId = getRoom(groupId)?.hostId;
       if (!members.length || !hostId) return res.status(403).json({ error: 'Not the host' });
-      if (card.seats !== members.length) return res.status(409).json({ error: 'Roster mismatch' });
+      if (card.seats !== members.length) {
+        return res.status(409).json({ error: 'Roster mismatch', seats: members.length, members });
+      }
       if (hasActiveGroupHold(holdsDb, groupId)) return res.status(409).json({ error: 'Hold already open' });
       return res.status(201).json(createHold(holdsDb, { ...card, seats: members.length }, hostKey, new Date(), { groupId, members, hostId }));
     }
@@ -462,6 +464,18 @@ async function startServer() {
     res.json(result);
   });
   const chatRoomLimiter = new RateLimiter(40, 60_000);
+  app.get('/api/chat-rooms/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const identities = actorIdentities(req, res);
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
+    if (limited(inviteReadLimiter, req, res)) return;
+    const room = getRoom(id);
+    if (!room) return res.status(404).json({ error: 'Not found' });
+    if (!isChatMemberAny(id, identities)) return res.status(403).json({ error: 'Not a member' });
+    res.json({ id: room.id, kind: room.kind, hostId: room.hostId, members: [...room.members], seats: room.members.size });
+  });
   app.put('/api/chat-rooms/:id', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const id = String(req.params.id);
@@ -838,14 +852,15 @@ async function startServer() {
       : null;
     const projectId = AUTH.mode === 'firebase' ? AUTH.projectId : undefined;
     const admitChat = async (conversationId: unknown): Promise<string | null> => {
-      const check = checkChatJoin(conversationId, userId, joined, (id) => isChatMemberAny(id, identities));
-      if (check.ok) return conversationId as string;
-      if (check.reason !== 'membership' || !userId || typeof conversationId !== 'string' || !handshakeToken || !projectId) {
-        return null;
+      // Shape first (id, identity, join limit). Membership always rechecks the
+      // authoritative roster so Firestore revocations drop people who were local.
+      const shape = checkChatJoin(conversationId, userId, joined);
+      if (!shape.ok) return null;
+      const id = conversationId as string;
+      if (handshakeToken && projectId) {
+        return (await isChatMemberAsync(id, userId, { token: handshakeToken, projectId, identities })) ? id : null;
       }
-      return (await isChatMemberAsync(conversationId, userId, { token: handshakeToken, projectId, identities }))
-        ? conversationId
-        : null;
+      return isChatMemberAny(id, identities) ? id : null;
     };
 
     socket.on('join_room', async (conversationId: unknown) => {

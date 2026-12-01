@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useStore } from './index';
-import { venueSecretsForHold } from './outingsSlice';
+import { applyAuthoritativeGroupMembers, venueSecretsForHold } from './outingsSlice';
+import { parseRosterConflict } from '../services/ticketHoldsApi';
 import { currentCheckInCode, checkInPayload } from '../lib/checkIn';
 import { isLiveCatalogEvent } from '../lib/eventDisplay';
 import { decodeCardFragment, inviteReplyUrl } from '../lib/inviteCard';
@@ -124,6 +125,26 @@ describe('outings in the store (Φ27)', () => {
     expect(Object.keys(r.payments)).toHaveLength(4);
     await expect(useStore.getState().payTicketShare('g-nn1')).resolves.toBe(true);
     expect(useStore.getState().groups.find((g) => g.id === 'g-nn1')!.tickets!.payments.u1).toBe('paid');
+  });
+
+  it('parses a roster-mismatch hold response so the host can confirm again', () => {
+    expect(parseRosterConflict(409, { error: 'Roster mismatch', seats: 3, members: ['u1', 'u2', 'u3'] })).toEqual({
+      seats: 3,
+      members: ['u1', 'u2', 'u3'],
+    });
+    expect(parseRosterConflict(201, { error: 'Roster mismatch', seats: 3, members: ['u1'] })).toBeNull();
+    expect(parseRosterConflict(409, { error: 'Hold already open' })).toBeNull();
+  });
+
+  it('updates the displayed seat count from the server roster without creating a hold', () => {
+    const before = useStore.getState().groups.find((g) => g.id === 'g-nn1')!;
+    expect(before.members.length).toBeGreaterThan(2);
+    expect(before.tickets).toBeUndefined();
+    const next = applyAuthoritativeGroupMembers(useStore.getState().groups, 'g-nn1', ['u1', 'u2']);
+    const g = next.find((x) => x.id === 'g-nn1')!;
+    expect(g.members).toEqual(['u1', 'u2']);
+    expect(g.tickets).toBeUndefined();
+    expect(g.members.length).toBe(2);
   });
 
   it('does not reuse venue keys from a replaced hold', () => {

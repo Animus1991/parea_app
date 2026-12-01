@@ -37,7 +37,7 @@ import { placeForArea } from '../lib/miniOutings';
 import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOutings';
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
 import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
-import { ensureGroupRoom, syncGroupAdmission } from '../services/chatRoomsApi';
+import { ensureGroupRoom, readGroupRoom, syncGroupAdmission } from '../services/chatRoomsApi';
 import {
   cancelGroupHold,
   cancelVenueHold,
@@ -248,6 +248,15 @@ const MINI_DEFAULTS: Record<MiniOutingKind, { category: string; el: string; dura
   run: { category: 'Sports', el: 'Τρέξιμο', duration: '1h' },
   drink: { category: 'Food & Drink', el: 'Ένα ποτό', duration: '1h 30m' },
 };
+
+/** Replace the host's displayed roster with the server's, without changing seats on an uncreated hold. */
+export function applyAuthoritativeGroupMembers<T extends { id: string; members: string[] }>(
+  groups: T[],
+  groupId: string,
+  members: string[],
+): T[] {
+  return groups.map((g) => (g.id === groupId ? { ...g, members: [...members] } : g));
+}
 
 /** Keep host/venue secrets only when they belong to this hold, not a replacement. */
 export function venueSecretsForHold(
@@ -792,7 +801,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
       const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
       const hostKey = newHostKey();
-      await syncGroupAdmission(groupId, me.id, group.members);
+      await syncGroupAdmission(groupId, me.id);
       const created = await createVenueHold(
         {
           eventTitle: event.title,
@@ -806,7 +815,19 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         hostKey,
         { groupId, me: me.id },
       );
-      if (created.ok === false) return created.reason;
+      if (created.ok === false) {
+        if (created.reason === 'conflict') {
+          let members = created.members;
+          if (!members.length) {
+            const room = await readGroupRoom(groupId, me.id);
+            members = room?.members ?? [];
+          }
+          if (members.length) {
+            set((st) => ({ groups: applyAuthoritativeGroupMembers(st.groups, groupId, members) }));
+          }
+        }
+        return created.reason;
+      }
       const tickets: TicketReservation = {
         id: created.id,
         provider: 'venue',
