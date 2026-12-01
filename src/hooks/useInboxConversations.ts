@@ -3,7 +3,7 @@ import { useStore } from '../store';
 import { useChatStore } from '../store/chatStore';
 import { useLanguage } from '../lib/i18n';
 import { selectInboxConversations } from '../lib/inboxConversations';
-import { canOpenConversation } from '../lib/chatPermissions';
+import { canListInboxConversation } from '../lib/chatPermissions';
 
 export function useInboxConversations() {
   const viewer = useStore((s) => s.currentUser);
@@ -23,7 +23,7 @@ export function useInboxConversations() {
       fallbackTitle,
     });
     return list.filter((c) =>
-      canOpenConversation(viewer, c, { groups, companyJoinRequests, blockedUserIds }).canRead,
+      canListInboxConversation(viewer, c, { groups, companyJoinRequests, blockedUserIds }),
     );
   }, [viewer, groups, events, conversations, fallbackTitle, companyJoinRequests, blockedUserIds]);
 }

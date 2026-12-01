@@ -20,6 +20,7 @@ import type { Conversation } from '../../types/chat';
 import { isEventPast } from '../../lib/eventDisplay';
 import { PhotoOrInitials } from '../common/PhotoOrInitials';
 import { useInboxConversations } from '../../hooks/useInboxConversations';
+import { canOpenConversation } from '../../lib/chatPermissions';
 
 type InboxTab = 'messages' | 'notifications';
 
@@ -34,6 +35,8 @@ type InboxRow = {
   isPast: boolean;
   groupId?: string;
   conversationId: string;
+  canOpen: boolean;
+  lockReason?: { el: string; en: string };
 };
 
 export default function InboxPageContent() {
@@ -43,6 +46,8 @@ export default function InboxPageContent() {
   const groups = useStore((s) => s.groups);
   const events = useStore((s) => s.events);
   const currentUser = useStore((s) => s.currentUser);
+  const companyJoinRequests = useStore((s) => s.companyJoinRequests);
+  const blockedUserIds = useStore((s) => s.blockedUserIds);
   const rawNotifications = useStore((s) => s.notifications);
   const notifications = rawNotifications.filter((n) => !n.forUserId || n.forUserId === currentUser?.id);
   const conversations = useChatStore((s) => s.conversations);
@@ -72,22 +77,25 @@ export default function InboxPageContent() {
             : undefined;
         // Date and time: tonight's chat is not «past» from midnight on.
         const isPast = c.status === 'expired' || (event?.date ? isEventPast(event, now) : false);
+        const perm = canOpenConversation(currentUser, c, { groups, companyJoinRequests, blockedUserIds });
 
         return {
           key: c.id,
           title: c.title || event?.title || t('Συνομιλία', 'Conversation'),
           imageUrl: event?.imageUrl,
-          previewEl: c.lastMessagePreview.el,
-          previewEn: c.lastMessagePreview.en,
-          unread: c.unreadCount,
+          previewEl: perm.canRead ? c.lastMessagePreview.el : '',
+          previewEn: perm.canRead ? c.lastMessagePreview.en : '',
+          unread: perm.canRead ? c.unreadCount : 0,
           members: group?.members.length ?? c.participantUserIds.length,
           isPast,
           groupId: c.groupId,
           conversationId: c.id,
+          canOpen: perm.canRead,
+          lockReason: perm.reasonIfLocked,
         };
       });
 
-  }, [inboxConversations, groups, events, currentUser, t]);
+  }, [inboxConversations, groups, events, currentUser, companyJoinRequests, blockedUserIds, t]);
 
   const filteredChats = useMemo(() => {
     return inboxRows.filter((c) => {
@@ -98,6 +106,7 @@ export default function InboxPageContent() {
   }, [inboxRows, chatFilter, search]);
 
   const openRow = (row: InboxRow) => {
+    if (!row.canOpen) return;
     const conversation = conversations.find((c) => c.id === row.conversationId);
     const isLegacyGroup = Boolean(row.groupId) && !conversation;
     const isEventGroupThread = conversation?.type === 'event_group' || isLegacyGroup;
@@ -271,56 +280,75 @@ export default function InboxPageContent() {
               />
             ) : (
               <div className={cn('divide-y', p.isDark ? 'divide-white/5' : 'divide-gray-100')}>
-                {filteredChats.slice(0, chatLimit).map((chat) => (
-                  <button
-                    key={chat.key}
-                    type="button"
-                    onClick={() => openRow(chat)}
-                    className={cn(
-                      'w-full flex items-center gap-3 p-4 text-left transition-colors',
-                      p.isDark ? 'hover:bg-white/5' : 'hover:bg-gray-50',
-                    )}
-                  >
-                    <div className="relative shrink-0">
-                      {/* Photo, or the first letters when there is none or it fails to load. */}
-                      <div
-                        className={cn(
-                          'w-12 h-12 overflow-hidden rounded-full flex items-center justify-center font-bold text-base text-white',
-                          chat.imageUrl && 'border-2 border-white/20',
-                          p.isDark
-                            ? 'bg-gradient-to-br from-cyan-600 to-blue-700'
-                            : 'bg-gradient-to-br from-cyan-400 to-blue-500',
-                        )}
-                      >
-                        <PhotoOrInitials src={chat.imageUrl} name={chat.title} />
-                      </div>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3
+                {filteredChats.slice(0, chatLimit).map((chat) => {
+                  const rowClass = cn(
+                    'w-full flex items-center gap-3 p-4 text-left',
+                    chat.canOpen && 'transition-colors',
+                    chat.canOpen && (p.isDark ? 'hover:bg-white/5' : 'hover:bg-gray-50'),
+                  );
+                  const inner = (
+                    <>
+                      <div className="relative shrink-0">
+                        <div
                           className={cn(
-                            INBOX_TYPO.rowTitle,
-                            chat.unread > 0 ? 'font-bold' : 'font-medium',
-                            p.head,
+                            'w-12 h-12 overflow-hidden rounded-full flex items-center justify-center font-bold text-base text-white',
+                            chat.imageUrl && 'border-2 border-white/20',
+                            p.isDark
+                              ? 'bg-gradient-to-br from-cyan-600 to-blue-700'
+                              : 'bg-gradient-to-br from-cyan-400 to-blue-500',
                           )}
                         >
-                          {chat.title}
-                        </h3>
-                        <span className={cn(INBOX_TYPO.rowMeta, 'shrink-0', p.muted)}>
-                          {chat.members} {t('μέλη', 'members')}
-                        </span>
+                          <PhotoOrInitials src={chat.imageUrl} name={chat.title} />
+                        </div>
                       </div>
-                      <p className={cn(INBOX_TYPO.rowPreview, 'mt-0.5', p.sub)}>
-                        {t(chat.previewEl, chat.previewEn)}
-                      </p>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3
+                            className={cn(
+                              INBOX_TYPO.rowTitle,
+                              chat.unread > 0 ? 'font-bold' : 'font-medium',
+                              p.head,
+                            )}
+                          >
+                            {chat.title}
+                          </h3>
+                          <span className={cn(INBOX_TYPO.rowMeta, 'shrink-0', p.muted)}>
+                            {chat.members} {t('μέλη', 'members')}
+                          </span>
+                        </div>
+                        {chat.canOpen && (chat.previewEl || chat.previewEn) && (
+                          <p className={cn(INBOX_TYPO.rowPreview, 'mt-0.5', p.sub)}>
+                            {t(chat.previewEl, chat.previewEn)}
+                          </p>
+                        )}
+                        {chat.lockReason && (
+                          <p className={cn(INBOX_TYPO.rowPreview, 'mt-0.5', p.muted)}>
+                            {t(chat.lockReason.el, chat.lockReason.en)}
+                          </p>
+                        )}
+                      </div>
+                      {chat.unread > 0 && (
+                        <span className={cn('bg-brand text-brand-fg min-w-[20px] h-5 flex items-center justify-center rounded-full shrink-0 shadow-soft', INBOX_TYPO.unread)}>
+                          {chat.unread}
+                        </span>
+                      )}
+                    </>
+                  );
+                  return chat.canOpen ? (
+                    <button
+                      key={chat.key}
+                      type="button"
+                      onClick={() => openRow(chat)}
+                      className={rowClass}
+                    >
+                      {inner}
+                    </button>
+                  ) : (
+                    <div key={chat.key} className={rowClass}>
+                      {inner}
                     </div>
-                    {chat.unread > 0 && (
-                      <span className={cn('bg-brand text-brand-fg min-w-[20px] h-5 flex items-center justify-center rounded-full shrink-0 shadow-soft', INBOX_TYPO.unread)}>
-                        {chat.unread}
-                      </span>
-                    )}
-                  </button>
-                ))}
+                  );
+                })}
                 {filteredChats.length > chatLimit && (
                   <div className="flex justify-center p-3">
                     <button

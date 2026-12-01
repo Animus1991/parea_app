@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canOpenConversation } from './chatPermissions';
+import { canListInboxConversation, canOpenConversation } from './chatPermissions';
 import type { Conversation } from '../types/chat';
 import type { User } from '../types';
 
@@ -67,5 +67,26 @@ describe('canOpenConversation', () => {
     });
     expect(perm.canRead).toBe(true);
     expect(perm.canSend).toBe(false);
+  });
+
+  it('lists a locked join request for the sender without unlocking the transcript', () => {
+    const request = groupChat({
+      type: 'person_to_group',
+      status: 'locked',
+      participantUserIds: ['u1', 'u2'],
+    });
+    const ctx = { groups: [{ id: 'g1', members: ['u2'], eventId: 'nn1' }], companyJoinRequests: [] };
+    const perm = canOpenConversation(viewer, request, ctx);
+    expect(perm.canRead).toBe(false);
+    expect(perm.canSend).toBe(false);
+    expect(perm.reasonIfLocked?.en).toMatch(/unlocks after the request is accepted/i);
+    expect(canListInboxConversation(viewer, request, ctx)).toBe(true);
+  });
+
+  it('does not list a reported group chat after the viewer leaves', () => {
+    const reported = groupChat({ status: 'reported' });
+    const ctx = { groups: [{ id: 'g1', members: ['u2'], eventId: 'nn1' }], companyJoinRequests: [] };
+    expect(canOpenConversation(viewer, reported, ctx).canRead).toBe(false);
+    expect(canListInboxConversation(viewer, reported, ctx)).toBe(false);
   });
 });
