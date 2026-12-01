@@ -2,7 +2,7 @@
  * Seat holds the venue confirms through a link (Φ29). Fails soft (null) on
  * static hosting; the app then keeps the demo hold, and says so.
  */
-import { jsonInit, softCall } from './softApi';
+import { identityHeaders, jsonInit, softCall } from './softApi';
 
 export interface HoldCardDto {
   eventTitle: string;
@@ -29,10 +29,50 @@ const asView = (body: unknown): HoldViewDto | null => {
   return b && typeof b.id === 'string' && b.card && typeof b.status === 'string' ? (b as HoldViewDto) : null;
 };
 
-export async function createVenueHold(card: HoldCardDto, hostKey: string): Promise<{ id: string; venueKey: string } | null> {
-  const res = await softCall('/api/ticket-holds', { method: 'POST', ...jsonInit({ card, hostKey }) });
+export async function createVenueHold(
+  card: HoldCardDto,
+  hostKey: string,
+  group: { groupId: string; members: string[]; me: string },
+): Promise<{ id: string; venueKey: string } | null> {
+  const res = await softCall('/api/ticket-holds', {
+    method: 'POST',
+    ...jsonInit({ card, hostKey, groupId: group.groupId, members: group.members }, await identityHeaders(group.me)),
+  });
   const b = res?.body as { id?: unknown; venueKey?: unknown } | null | undefined;
   return res?.status === 201 && typeof b?.id === 'string' && typeof b.venueKey === 'string' ? { id: b.id, venueKey: b.venueKey } : null;
+}
+
+export interface MemberHoldViewDto {
+  id: string;
+  groupId: string;
+  status: HoldStatus;
+  note: string;
+  decidedAt: string | null;
+  payments: Record<string, 'pending' | 'paid'>;
+  unitPrice: number;
+  seats: number;
+}
+
+const asMemberView = (body: unknown): MemberHoldViewDto | null => {
+  const b = body as Partial<MemberHoldViewDto> & { hostKey?: unknown; venueKey?: unknown } | null;
+  if (!b || typeof b.id !== 'string' || typeof b.groupId !== 'string' || typeof b.status !== 'string') return null;
+  if (b.hostKey || b.venueKey) return null;
+  if (!b.payments || typeof b.payments !== 'object') return null;
+  return b as MemberHoldViewDto;
+};
+
+export async function readHoldAsMember(groupId: string, me: string): Promise<MemberHoldViewDto | null> {
+  const res = await softCall(`/api/ticket-holds/group/${encodeURIComponent(groupId)}`, { headers: await identityHeaders(me) });
+  return res?.status === 200 ? asMemberView(res.body) : null;
+}
+
+export async function payHoldShare(groupId: string, me: string): Promise<MemberHoldViewDto | 'unavailable' | 'error'> {
+  const res = await softCall(`/api/ticket-holds/group/${encodeURIComponent(groupId)}/pay`, {
+    method: 'POST',
+    ...jsonInit({}, await identityHeaders(me)),
+  });
+  if (!res) return 'unavailable';
+  return (res.status === 200 && asMemberView(res.body)) || 'error';
 }
 
 export async function readHoldAsHost(id: string, hostKey: string): Promise<HoldViewDto | null> {
@@ -64,7 +104,17 @@ export async function decideAsVenue(
   return (res?.status === 200 && asView(res.body)) || 'error';
 }
 
-export async function cancelVenueHold(id: string, hostKey: string): Promise<boolean> {
+export async function cancelVenueHold(id: string, hostKey: string): Promise<boolean | null> {
   const res = await softCall(`/api/ticket-holds/${encodeURIComponent(id)}/cancel`, { method: 'POST', headers: { 'X-Host-Key': hostKey } });
-  return res?.status === 200;
+  if (!res) return null;
+  return res.status === 200;
+}
+
+export async function cancelGroupHold(groupId: string, me: string): Promise<'ok' | 'unavailable' | 'error'> {
+  const res = await softCall(`/api/ticket-holds/group/${encodeURIComponent(groupId)}/cancel`, {
+    method: 'POST',
+    ...jsonInit({}, await identityHeaders(me)),
+  });
+  if (!res) return 'unavailable';
+  return res.status === 200 ? 'ok' : 'error';
 }

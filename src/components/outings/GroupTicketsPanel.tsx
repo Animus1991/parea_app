@@ -28,9 +28,12 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
 
   const r = group.tickets && group.tickets.status !== 'cancelled' ? group.tickets : null;
   const awaitingVenue = r?.status === 'awaiting_venue';
-  // While the venue has not answered, look again every 30 s and when the app comes back.
+  const watchingHold = Boolean(me) && event.isPaid && (awaitingVenue || r?.provider === 'venue' || !r);
+  // Members (not only the host) pull the group's hold so confirmation and
+  // payments show up on every device. Keep polling while we wait on the venue
+  // or on others paying.
   useEffect(() => {
-    if (!awaitingVenue || !isHost) return;
+    if (!watchingHold) return;
     const pull = () => {
       if (document.visibilityState === 'visible') void pullVenueHold(group.id);
     };
@@ -41,7 +44,7 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', pull);
     };
-  }, [awaitingVenue, isHost, group.id, pullVenueHold]);
+  }, [watchingHold, group.id, pullVenueHold]);
 
   if (!event.isPaid) return null;
   const partner = activeTicketPartner();
@@ -90,10 +93,15 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
       size="sm"
       variant="ghost"
       onClick={() => {
-        cancel(group.id);
-        toast.message(t('Η κράτηση ακυρώθηκε.', 'The hold was cancelled.'), {
-          action: { label: t('Ξανά κράτηση', 'Hold again'), onClick: () => void hold() },
-        });
+        void (async () => {
+          if (!(await cancel(group.id))) {
+            toast.error(t('Δεν ακυρώθηκε — δοκίμασε ξανά.', 'Could not cancel — try again.'));
+            return;
+          }
+          toast.message(t('Η κράτηση ακυρώθηκε.', 'The hold was cancelled.'), {
+            action: { label: t('Ξανά κράτηση', 'Hold again'), onClick: () => void hold() },
+          });
+        })();
       }}
     >
       <X className="mr-1.5 h-4 w-4" aria-hidden /> {t('Ακύρωση κράτησης', 'Cancel hold')}
@@ -174,8 +182,13 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
               <Button
                 size="sm"
                 onClick={() => {
-                  pay(group.id);
-                  toast.success(viaVenue ? t('Σημειώθηκε ότι πλήρωσες.', 'Marked as paid.') : t('Το μερίδιό σου πληρώθηκε.', 'Your share was paid.'));
+                  void (async () => {
+                    if (!(await pay(group.id))) {
+                      toast.error(t('Δεν σημειώθηκε η πληρωμή — δοκίμασε ξανά.', 'Payment was not marked — try again.'));
+                      return;
+                    }
+                    toast.success(viaVenue ? t('Σημειώθηκε ότι πλήρωσες.', 'Marked as paid.') : t('Το μερίδιό σου πληρώθηκε.', 'Your share was paid.'));
+                  })();
                 }}
               >
                 <CreditCard className="mr-1.5 h-4 w-4" aria-hidden />

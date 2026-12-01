@@ -117,6 +117,9 @@ export class MeshCall {
   }
 
   private join() {
+    // Signaling room is independent of the text transport (Firebase chat never
+    // emits join_room). Reconnects run the same pair again.
+    this.o.socket.emit('join_room', this.o.conversationId);
     this.o.socket.emit('call_join', { conversationId: this.o.conversationId, mode: this.o.mode });
   }
 

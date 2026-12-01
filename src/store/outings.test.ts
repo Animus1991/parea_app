@@ -115,14 +115,20 @@ describe('outings in the store (Φ27)', () => {
     expect(useStore.getState().currentUser!.reliabilityScore).toBe(Math.min(100, score + 8));
   });
 
-  it('group tickets: each member pays their share, then tickets are issued', () => {
+  it('group tickets: each member pays their share, then tickets are issued', async () => {
     const s = useStore.getState();
     expect(s.reserveGroupTickets('g-nn1')).toBe(true);
     const r = useStore.getState().groups.find((g) => g.id === 'g-nn1')!.tickets!;
     expect(r.unitPrice).toBeCloseTo(10.2);
     expect(Object.keys(r.payments)).toHaveLength(4);
-    useStore.getState().payTicketShare('g-nn1');
+    await expect(useStore.getState().payTicketShare('g-nn1')).resolves.toBe(true);
     expect(useStore.getState().groups.find((g) => g.id === 'g-nn1')!.tickets!.payments.u1).toBe('paid');
+  });
+
+  it('cancels a demo hold only after the host confirms locally', async () => {
+    expect(useStore.getState().reserveGroupTickets('g-nn1')).toBe(true);
+    expect(await useStore.getState().cancelGroupTickets('g-nn1')).toBe(true);
+    expect(useStore.getState().groups.find((g) => g.id === 'g-nn1')!.tickets!.status).toBe('cancelled');
   });
 
   it('creates a small outing with the same trust rules', () => {

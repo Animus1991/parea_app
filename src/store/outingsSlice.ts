@@ -37,7 +37,15 @@ import { placeForArea } from '../lib/miniOutings';
 import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOutings';
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
 import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
-import { cancelVenueHold, createVenueHold, readHoldAsHost } from '../services/ticketHoldsApi';
+import {
+  cancelGroupHold,
+  cancelVenueHold,
+  createVenueHold,
+  payHoldShare,
+  readHoldAsHost,
+  readHoldAsMember,
+  type MemberHoldViewDto,
+} from '../services/ticketHoldsApi';
 import { countAction } from '../lib/loyaltyMetrics';
 import { matchKey, mutualAmong, type SeeAgainMatch } from '../lib/seeAgainCore';
 import { decodeReplyFragment, inviteShareUrl, newReplyToken, type InviteCard, type InviteReply } from '../lib/inviteCard';
@@ -132,11 +140,11 @@ export interface OutingsSlice {
    */
   requestVenueHold: (groupId: string) => Promise<boolean>;
   /** Φ29 — the venue's answer, if it came (host's device). */
-  pullVenueHold: (groupId: string) => Promise<'pending' | 'confirmed' | 'declined' | null>;
+  pullVenueHold: (groupId: string) => Promise<'pending' | 'confirmed' | 'declined' | 'cancelled' | null>;
   /** Φ29 — the link the host sends to the venue's box office. */
   venueHoldLink: (groupId: string, origin: string) => string | null;
-  payTicketShare: (groupId: string) => void;
-  cancelGroupTickets: (groupId: string) => void;
+  payTicketShare: (groupId: string) => Promise<boolean>;
+  cancelGroupTickets: (groupId: string) => Promise<boolean>;
   toggleFollowOrganizer: (organizerId: string) => void;
   createMiniOuting: (input: MiniOutingInput) => string | null;
   completeSelfieCheck: () => void;
@@ -237,6 +245,35 @@ const MINI_DEFAULTS: Record<MiniOutingKind, { category: string; el: string; dura
   run: { category: 'Sports', el: 'Τρέξιμο', duration: '1h' },
   drink: { category: 'Food & Drink', el: 'Ένα ποτό', duration: '1h 30m' },
 };
+
+function ticketsFromMemberHold(group: Group, hold: MemberHoldViewDto): TicketReservation {
+  const existing = group.tickets;
+  const venue = existing?.venue;
+  const status: TicketReservation['status'] =
+    hold.status === 'pending'
+      ? 'awaiting_venue'
+      : hold.status === 'confirmed'
+        ? 'awaiting_payments'
+        : hold.status === 'declined'
+          ? 'declined'
+          : 'cancelled';
+  const next: TicketReservation = {
+    id: hold.id,
+    provider: 'venue',
+    status,
+    unitPrice: hold.unitPrice,
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+    payments: hold.payments,
+    venue: {
+      holdId: hold.id,
+      hostKey: venue?.hostKey,
+      venueKey: venue?.venueKey,
+      note: hold.note || undefined,
+      decidedAt: hold.decidedAt ?? undefined,
+    },
+  };
+  return settleReservation(next);
+}
 
 export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
   const notifyMe = (
@@ -753,6 +790,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
           hostFirstName: me.name.split(' ')[0],
         },
         hostKey,
+        { groupId, members: group.members, me: me.id },
       );
       if (!created) return false;
       const tickets: TicketReservation = {
@@ -770,63 +808,97 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
     },
 
     pullVenueHold: async (groupId) => {
-      const group = get().groups.find((g) => g.id === groupId);
-      const venue = group?.tickets?.venue;
-      if (!group?.tickets || !venue || group.tickets.status !== 'awaiting_venue') return null;
+      const s = get();
+      const me = s.currentUser;
+      const group = s.groups.find((g) => g.id === groupId);
+      if (!me || !group || !group.members.includes(me.id)) return null;
+
+      const apply = (tickets: TicketReservation, from: 'pending' | 'confirmed' | 'declined' | 'cancelled') => {
+        const before = group.tickets?.status;
+        set((st) => ({
+          groups: st.groups.map((g) => (g.id === groupId ? { ...g, tickets } : g)),
+        }));
+        const note = tickets.venue?.note ? ` «${tickets.venue.note}»` : '';
+        if (from === 'confirmed' && before !== 'awaiting_payments' && before !== 'issued') {
+          notifyMe(
+            'group',
+            `Ο χώρος επιβεβαίωσε τις θέσεις της ομάδας.${note} Σημείωσε στη «Βραδιά μας» όταν πληρώσεις.`,
+            `The venue confirmed the group's seats.${note} Mark it on «Our night» when you pay.`,
+            { groupId, eventId: group.eventId, forUserId: me.id },
+          );
+        } else if (from === 'declined' && before !== 'declined') {
+          notifyMe(
+            'group',
+            `Ο χώρος δεν μπορεί να κρατήσει θέσεις.${note} Μπορείς να ζητήσεις ξανά.`,
+            `The venue cannot hold seats.${note} You can ask again.`,
+            { groupId, eventId: group.eventId, forUserId: me.id },
+          );
+        } else if (from === 'cancelled' && before && before !== 'cancelled') {
+          notifyMe(
+            'group',
+            'Η κράτηση εισιτηρίων ακυρώθηκε — δες λεπτομέρειες στη «Βραδιά μας».',
+            'The ticket hold was cancelled — see details on «Our night».',
+            { groupId, eventId: group.eventId, forUserId: me.id },
+          );
+        }
+        return from;
+      };
+
+      const memberHold = await readHoldAsMember(groupId, me.id);
+      if (memberHold) {
+        return apply(ticketsFromMemberHold(group, memberHold), memberHold.status);
+      }
+
+      const venue = group.tickets?.venue;
+      if (!group.tickets || !venue?.hostKey || group.tickets.status !== 'awaiting_venue') return null;
       const hold = await readHoldAsHost(venue.holdId, venue.hostKey);
       if (!hold || hold.status === 'pending' || hold.status === 'cancelled') return hold?.status === 'pending' ? 'pending' : null;
       const confirmed = hold.status === 'confirmed';
-      set((st) => ({
-        groups: st.groups.map((g) =>
-          g.id === groupId && g.tickets?.status === 'awaiting_venue'
-            ? {
-                ...g,
-                tickets: {
-                  ...g.tickets,
-                  status: confirmed ? 'awaiting_payments' : 'declined',
-                  venue: { ...venue, note: hold.note || undefined, decidedAt: hold.decidedAt ?? undefined },
-                },
-              }
-            : g,
-        ),
-      }));
-      const note = hold.note ? ` «${hold.note}»` : '';
-      for (const uid of confirmed ? group.members : [get().currentUser?.id].filter((x): x is string => Boolean(x))) {
-        notifyMe(
-          'group',
-          confirmed
-            ? `Ο χώρος επιβεβαίωσε τις θέσεις της ομάδας.${note} Σημείωσε στη «Βραδιά μας» όταν πληρώσεις.`
-            : `Ο χώρος δεν μπορεί να κρατήσει θέσεις.${note} Μπορείς να ζητήσεις ξανά.`,
-          confirmed
-            ? `The venue confirmed the group's seats.${note} Mark it on «Our night» when you pay.`
-            : `The venue cannot hold seats.${note} You can ask again.`,
-          { groupId, eventId: group.eventId, forUserId: uid },
-        );
-      }
-      return confirmed ? 'confirmed' : 'declined';
+      const tickets: TicketReservation = {
+        ...group.tickets,
+        status: confirmed ? 'awaiting_payments' : 'declined',
+        venue: { ...venue, note: hold.note || undefined, decidedAt: hold.decidedAt ?? undefined },
+      };
+      return apply(tickets, confirmed ? 'confirmed' : 'declined');
     },
 
     venueHoldLink: (groupId, origin) => {
       const venue = get().groups.find((g) => g.id === groupId)?.tickets?.venue;
-      return venue ? `${origin}/venue/${venue.holdId}#k=${encodeURIComponent(venue.venueKey)}` : null;
+      return venue?.venueKey ? `${origin}/venue/${venue.holdId}#k=${encodeURIComponent(venue.venueKey)}` : null;
     },
 
-    payTicketShare: (groupId) => {
+    payTicketShare: async (groupId) => {
       const me = get().currentUser;
-      if (!me) return;
+      if (!me) return false;
       const before = get().groups.find((g) => g.id === groupId);
-      set((st) => ({
-        groups: st.groups.map((g) => {
-          if (g.id !== groupId || !g.tickets || g.tickets.status !== 'awaiting_payments' || !(me.id in g.tickets.payments)) return g;
-          return { ...g, tickets: settleReservation({ ...g.tickets, payments: { ...g.tickets.payments, [me.id]: 'paid' } }) };
-        }),
-      }));
+      if (!before?.tickets || before.tickets.status !== 'awaiting_payments' || !(me.id in before.tickets.payments)) return false;
+
+      if (before.tickets.provider === 'venue') {
+        const paid = await payHoldShare(groupId, me.id);
+        if (paid === 'error') return false;
+        if (paid !== 'unavailable') {
+          set((st) => ({
+            groups: st.groups.map((g) => (g.id === groupId ? { ...g, tickets: ticketsFromMemberHold(g, paid) } : g)),
+          }));
+        } else {
+          set((st) => ({
+            groups: st.groups.map((g) => {
+              if (g.id !== groupId || !g.tickets || g.tickets.status !== 'awaiting_payments') return g;
+              return { ...g, tickets: settleReservation({ ...g.tickets, payments: { ...g.tickets.payments, [me.id]: 'paid' } }) };
+            }),
+          }));
+        }
+      } else {
+        set((st) => ({
+          groups: st.groups.map((g) => {
+            if (g.id !== groupId || !g.tickets || g.tickets.status !== 'awaiting_payments' || !(me.id in g.tickets.payments)) return g;
+            return { ...g, tickets: settleReservation({ ...g.tickets, payments: { ...g.tickets.payments, [me.id]: 'paid' } }) };
+          }),
+        }));
+      }
+
       const after = get().groups.find((g) => g.id === groupId);
-      if (
-        before?.tickets?.status === 'awaiting_payments' &&
-        after?.tickets?.status === 'issued' &&
-        after.members.length
-      ) {
+      if (before.tickets.status === 'awaiting_payments' && after?.tickets?.status === 'issued' && after.members.length) {
         for (const uid of after.members) {
           notifyMe(
             'group',
@@ -836,30 +908,38 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
           );
         }
       } else if (
-        before?.tickets?.status === 'awaiting_payments' &&
+        before.tickets.status === 'awaiting_payments' &&
         after?.tickets?.status === 'awaiting_payments' &&
         after.hostId &&
         after.hostId !== me.id
       ) {
-        const paid = Object.values(after.tickets.payments).filter((p) => p === 'paid').length;
+        const paidCount = Object.values(after.tickets.payments).filter((p) => p === 'paid').length;
         const total = Object.keys(after.tickets.payments).length;
         const payer = me.name.split(' ')[0] || 'Nakamas';
         notifyMe(
           'group',
-          `Ο/Η ${payer} πλήρωσε το μερίδιό του (${paid}/${total}) — δες τη «Βραδιά μας».`,
-          `${payer} paid their share (${paid}/${total}) — see «Our night».`,
+          `Ο/Η ${payer} πλήρωσε το μερίδιό του (${paidCount}/${total}) — δες τη «Βραδιά μας».`,
+          `${payer} paid their share (${paidCount}/${total}) — see «Our night».`,
           { groupId, eventId: after.eventId, forUserId: after.hostId },
         );
       }
+      return after?.tickets?.payments[me.id] === 'paid';
     },
 
-    cancelGroupTickets: (groupId) => {
+    cancelGroupTickets: async (groupId) => {
       const s = get();
+      const me = s.currentUser;
       const group = s.groups.find((g) => g.id === groupId);
-      if (!group?.tickets || !isDoorPerson(group, s.currentUser?.id) || group.tickets.status === 'issued') return;
-      // Φ29 — tell the venue too, so it does not keep seats for nobody.
+      if (!group?.tickets || !isDoorPerson(group, me?.id) || group.tickets.status === 'issued') return false;
       const venue = group.tickets.venue;
-      if (venue && group.tickets.status === 'awaiting_venue') void cancelVenueHold(venue.holdId, venue.hostKey);
+      if (venue) {
+        const byKey = venue.hostKey ? await cancelVenueHold(venue.holdId, venue.hostKey) : null;
+        if (byKey !== true) {
+          const byHost = me ? await cancelGroupHold(groupId, me.id) : 'error';
+          if (byHost !== 'ok' && byKey !== null && byHost !== 'unavailable') return false;
+          if (byHost !== 'ok' && byKey === null && byHost === 'error') return false;
+        }
+      }
       set((st) => ({
         groups: st.groups.map((g) => (g.id === groupId && g.tickets ? { ...g, tickets: { ...g.tickets, status: 'cancelled' } } : g)),
       }));
@@ -871,6 +951,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
           { groupId, eventId: group.eventId, forUserId: uid },
         );
       }
+      return true;
     },
 
     toggleFollowOrganizer: (organizerId) => {
