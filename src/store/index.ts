@@ -42,6 +42,7 @@ import { legacyVisibilityToMode } from "../types/buddySeek";
 import type { AppNotification } from "../data/mockNotifications";
 import { normalizeAppNotification } from "../lib/notificationsUtil";
 import { createEventOnApi, updateEventOnApi } from "../services/eventsApi";
+import { addGroupRoomMember, ensureGroupRoom, removeGroupRoomMember } from "../services/chatRoomsApi";
 import { audienceToProfileVisibility } from "../lib/audience";
 import { mockOutingEvents, mockOutingGroups, withOutingPatches, withOutingPeople } from "../data/mockOutings";
 import {
@@ -710,7 +711,9 @@ export const useStore = create<AppState>()(
     }
   },
 
-  joinGroup: (groupId) =>
+  joinGroup: (groupId) => {
+    const me = get().currentUser;
+    const already = get().groups.find((g) => g.id === groupId)?.members.includes(me?.id ?? '');
     set((state) => {
       if (!state.currentUser) return state;
       const userId = state.currentUser.id;
@@ -773,9 +776,15 @@ export const useStore = create<AppState>()(
         groups,
         notifications: [...readyRows, ...state.notifications],
       };
-    }),
+    });
+    if (me && !already && get().groups.find((g) => g.id === groupId)?.members.includes(me.id)) {
+      void addGroupRoomMember(groupId, me.id, me.id);
+    }
+  },
 
-  leaveGroup: (groupId) =>
+  leaveGroup: (groupId) => {
+    const me = get().currentUser;
+    const before = get().groups.find((g) => g.id === groupId)?.members ?? [];
     set((state) => {
       if (!state.currentUser) return state;
       const uid = state.currentUser.id;
@@ -934,9 +943,23 @@ export const useStore = create<AppState>()(
         notifications,
         commitmentHolds,
       };
-    }),
+    });
+    if (!me) return;
+    const after = get().groups.find((g) => g.id === groupId)?.members ?? [];
+    const added = after.find((id) => !before.includes(id));
+    const left = before.includes(me.id) && !after.includes(me.id);
+    // Add the waitlist winner while this client is still a host/member on the
+    // server, then drop the leaver. The other order forbids the add.
+    const finishLeave = () => {
+      if (left) void removeGroupRoomMember(groupId, me.id, me.id);
+    };
+    if (added) void addGroupRoomMember(groupId, added, me.id).then(finishLeave, finishLeave);
+    else finishLeave();
+  },
 
-  addMemberToGroup: (groupId, userId) =>
+  addMemberToGroup: (groupId, userId) => {
+    const me = get().currentUser;
+    const already = get().groups.find((g) => g.id === groupId)?.members.includes(userId);
     set((state) => {
       const target = state.groups.find((g) => g.id === groupId);
       // Never grow a cancelled group (tip confirmation rule + roster integrity).
@@ -994,7 +1017,11 @@ export const useStore = create<AppState>()(
         groups,
         notifications: [...(ready ? readyRows : [...peerRows, selfRow]), ...state.notifications],
       };
-    }),
+    });
+    if (me && !already && get().groups.find((g) => g.id === groupId)?.members.includes(userId)) {
+      void addGroupRoomMember(groupId, userId, me.id);
+    }
+  },
 
   createGroup: (eventId, targetSize, options) => {
     let createdId: string | null = null;
@@ -1026,10 +1053,15 @@ export const useStore = create<AppState>()(
         groups: [...state.groups, newGroup],
       };
     });
+    if (createdId) {
+      const host = get().currentUser?.id;
+      if (host) void ensureGroupRoom(createdId, host);
+    }
     return createdId;
   },
 
-  becomeEventHost: (eventId) =>
+  becomeEventHost: (eventId) => {
+    const before = new Set(get().groups.filter((g) => g.eventId === eventId).map((g) => g.id));
     set((state) => {
       if (!state.currentUser) return state;
       const uid = state.currentUser.id;
@@ -1069,7 +1101,14 @@ export const useStore = create<AppState>()(
         currentUser: { ...state.currentUser, isOrganizer: true },
         users: state.users.map((u) => (u.id === uid ? { ...u, isOrganizer: true } : u)),
       };
-    }),
+    });
+    const me = get().currentUser?.id;
+    if (!me) return;
+    for (const g of get().groups.filter((x) => x.eventId === eventId)) {
+      if (!before.has(g.id) || g.hostId === me) void ensureGroupRoom(g.id, me);
+      if (g.members.includes(me)) void addGroupRoomMember(g.id, me, me);
+    }
+  },
 
   createEvent: (event) => {
     const state = get();
@@ -1094,6 +1133,7 @@ export const useStore = create<AppState>()(
       currentUser: { ...state.currentUser, isOrganizer: true },
       users: state.users.map((u) => (u.id === uid ? { ...u, isOrganizer: true } : u)),
     });
+    void ensureGroupRoom(newGroup.id, uid);
     void createEventOnApi(newEvent).catch(() => undefined);
   },
 
@@ -1992,6 +2032,7 @@ export const useStore = create<AppState>()(
           title: event?.title ?? 'Nakamas',
           participantUserIds: group.members,
           meetingPoint: event?.locationArea,
+          selfUserId: snap.currentUser?.id,
         });
       }
     }
@@ -2241,6 +2282,7 @@ export const useStore = create<AppState>()(
           title: event?.title ?? 'Nakamas',
           participantUserIds: group.members,
           meetingPoint: event?.locationArea,
+          selfUserId: snap.currentUser?.id,
         });
         const stamp = Date.now();
         for (let i = 0; i < group.members.length; i++) {

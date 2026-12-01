@@ -96,6 +96,7 @@ export default function GroupChatPageContent() {
       title: event.title,
       participantUserIds: group.members,
       meetingPoint: group.meetingPoint,
+      selfUserId: currentUser?.id,
     });
   }, [group?.id, event?.id, isMember, group?.members, ensureEventGroupConversation]); // eslint-disable-line react-hooks/exhaustive-deps -- re-bridge when membership changes
 

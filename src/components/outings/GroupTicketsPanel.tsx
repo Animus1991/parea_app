@@ -59,10 +59,13 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
     setAsking(true);
     try {
       // The venue itself when the server is there; otherwise the demo hold, as before.
-      if (await requestVenueHold(group.id)) {
+      const asked = await requestVenueHold(group.id);
+      if (asked === 'created') {
         toast.success(t('Έτοιμο το αίτημα — στείλ’ το στον χώρο.', 'Request ready — send it to the venue.'));
-      } else if (reserve(group.id)) {
+      } else if (asked === 'offline' && reserve(group.id)) {
         toast.success(t('Κρατήθηκαν θέσεις για την ομάδα.', 'Seats held for the group.'));
+      } else if (asked === 'denied') {
+        toast.error(t('Δεν έχεις δικαίωμα για κράτηση σε αυτή την ομάδα.', 'You cannot request a hold for this group.'));
       } else {
         toast.error(t('Δεν έγινε η κράτηση.', 'Could not hold seats.'));
       }
@@ -139,7 +142,10 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
               </div>
             </>
           ) : (
-            <p className="text-xs font-medium text-ink-muted">{t('Ο/Η οικοδεσπότης ζήτησε θέσεις από τον χώρο.', 'The host asked the venue for seats.')}</p>
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-ink-muted">{t('Ο/Η οικοδεσπότης ζήτησε θέσεις από τον χώρο.', 'The host asked the venue for seats.')}</p>
+              {isHost && cancelButton}
+            </div>
           )}
         </div>
       ) : r?.status === 'declined' ? (

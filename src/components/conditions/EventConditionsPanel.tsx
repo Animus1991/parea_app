@@ -127,6 +127,7 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
       eventId: event.id,
       title: event.title,
       participantUserIds: myGroup.members,
+      selfUserId: me.id,
     });
     const conv = useChatStore.getState().conversations.find((c) => c.id === conversationId);
     if (!conv) return;

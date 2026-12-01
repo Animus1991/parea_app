@@ -6,6 +6,7 @@ import { cn } from '../../lib/utils';
 import { MeshCall, type CallSnapshot, type RemotePeer } from '../../lib/calls/meshCall';
 import { callSocket, fetchIceServers, waitForSocket, webRtcSupported } from '../../lib/calls/callTransport';
 import { countAction } from '../../lib/loyaltyMetrics';
+import { prepareRelayAdmission } from '../../store/chatStore';
 
 type Mode = 'video' | 'audio';
 /** live: connected to the call server · solo: no call server here, camera/mic check only. */
@@ -49,6 +50,8 @@ function useCallSession(open: boolean, mode: Mode, conversationId: string | unde
         return;
       }
       const iceServers = await fetchIceServers();
+      if (!active) return;
+      if (selfId && conversationId) await prepareRelayAdmission(conversationId, selfId);
       if (!active) return;
       call = new MeshCall({ socket, conversationId: conversationId!, mode, localStream: stream, iceServers, onUpdate: (s) => active && setSnap(s) });
       call.start();

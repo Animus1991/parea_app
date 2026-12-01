@@ -132,6 +132,7 @@ export default function InboxPageContent() {
           participantUserIds: group.members,
           meetingPoint: group.meetingPoint,
           openWindow: true,
+          selfUserId: currentUser?.id,
         });
         setInboxOpen(false);
         return;

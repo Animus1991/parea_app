@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useStore } from './index';
+import { venueSecretsForHold } from './outingsSlice';
 import { currentCheckInCode, checkInPayload } from '../lib/checkIn';
 import { isLiveCatalogEvent } from '../lib/eventDisplay';
 import { decodeCardFragment, inviteReplyUrl } from '../lib/inviteCard';
@@ -123,6 +124,29 @@ describe('outings in the store (Φ27)', () => {
     expect(Object.keys(r.payments)).toHaveLength(4);
     await expect(useStore.getState().payTicketShare('g-nn1')).resolves.toBe(true);
     expect(useStore.getState().groups.find((g) => g.id === 'g-nn1')!.tickets!.payments.u1).toBe('paid');
+  });
+
+  it('does not reuse venue keys from a replaced hold', () => {
+    const previous = {
+      id: 'hold_old',
+      provider: 'venue',
+      status: 'cancelled' as const,
+      unitPrice: 10,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      payments: { u1: 'pending' as const },
+      venue: { holdId: 'hold_aaaaaaaaaaaaaaaaaaaaaaaa', hostKey: 'host-secret', venueKey: 'venue-secret' },
+    };
+    expect(venueSecretsForHold(previous, 'hold_bbbbbbbbbbbbbbbbbbbbbbbb')).toEqual({});
+    expect(
+      venueSecretsForHold(
+        { ...previous, id: 'hold_bbbbbbbbbbbbbbbbbbbbbbbb' },
+        'hold_bbbbbbbbbbbbbbbbbbbbbbbb',
+      ),
+    ).toEqual({});
+    expect(venueSecretsForHold(previous, 'hold_aaaaaaaaaaaaaaaaaaaaaaaa')).toEqual({
+      hostKey: 'host-secret',
+      venueKey: 'venue-secret',
+    });
   });
 
   it('cancels a demo hold only after the host confirms locally', async () => {

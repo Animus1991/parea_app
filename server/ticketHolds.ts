@@ -236,24 +236,39 @@ export function cancelHold(db: DatabaseSync, id: string, hostKey: string): 'ok' 
   return 'ok';
 }
 
-export function readHoldForMember(db: DatabaseSync, groupId: string, userId: string): MemberHoldView | 'not_found' | 'forbidden' {
+export function hasActiveGroupHold(db: DatabaseSync, groupId: string): boolean {
+  const r = latestForGroup(db, groupId);
+  return Boolean(r && r.status !== 'cancelled' && r.status !== 'declined');
+}
+
+export function readHoldForMember(
+  db: DatabaseSync,
+  groupId: string,
+  identities: readonly string[],
+  liveMember: (userId: string) => boolean,
+): MemberHoldView | 'not_found' | 'forbidden' {
   const r = latestForGroup(db, groupId);
   if (!r) return 'not_found';
-  if (!parseMembers(r.members).includes(userId)) return 'forbidden';
+  const who = identities.find((id) => liveMember(id));
+  if (!who) return 'forbidden';
   return memberView(r) ?? 'not_found';
 }
 
 export function markMemberPaid(
   db: DatabaseSync,
   groupId: string,
-  userId: string,
-): MemberHoldView | 'not_found' | 'forbidden' | 'not_confirmed' {
+  identities: readonly string[],
+  holdId: string,
+  liveMember: (userId: string) => boolean,
+): MemberHoldView | 'not_found' | 'forbidden' | 'not_confirmed' | 'mismatch' {
   const r = latestForGroup(db, groupId);
   if (!r) return 'not_found';
-  if (!parseMembers(r.members).includes(userId)) return 'forbidden';
+  if (r.id !== holdId) return 'mismatch';
+  const who = identities.find((id) => liveMember(id) && parseMembers(r.members).includes(id));
+  if (!who) return 'forbidden';
   if (r.status !== 'confirmed') return 'not_confirmed';
   const payments = parsePayments(r.payments);
-  payments[userId] = 'paid';
+  payments[who] = 'paid';
   db.prepare('UPDATE ticket_holds SET payments = ? WHERE id = ?').run(JSON.stringify(payments), r.id);
   return memberView(row(db, r.id)!) ?? 'not_found';
 }
@@ -261,11 +276,55 @@ export function markMemberPaid(
 export function cancelHoldForGroup(
   db: DatabaseSync,
   groupId: string,
-  userId: string,
+  identities: readonly string[],
 ): 'ok' | 'not_found' | 'forbidden' {
   const r = latestForGroup(db, groupId);
   if (!r) return 'not_found';
-  if (!r.host_id || r.host_id !== userId) return 'forbidden';
+  if (!r.host_id || !identities.includes(r.host_id)) return 'forbidden';
   db.prepare("UPDATE ticket_holds SET status = 'cancelled' WHERE id = ?").run(r.id);
   return 'ok';
+}
+
+/** Host-key migration: attach an unlinked (pre-group) hold to the trusted live group. */
+export function linkHoldToGroup(
+  db: DatabaseSync,
+  id: string,
+  hostKey: string,
+  groupId: string,
+  members: string[],
+  hostId: string,
+): MemberHoldView | 'not_found' | 'forbidden' | 'conflict' {
+  const r = row(db, id);
+  if (!r) return 'not_found';
+  if (!matches(r.host_key_hash, hostKey)) return 'forbidden';
+  if (r.group_id && r.group_id !== groupId) return 'conflict';
+  const stored = parsePayments(r.payments);
+  const payments = Object.fromEntries(members.map((uid) => [uid, stored[uid] === 'paid' ? 'paid' : 'pending']));
+  db.prepare('UPDATE ticket_holds SET group_id = ?, host_id = ?, members = ?, payments = ? WHERE id = ?').run(
+    groupId,
+    hostId,
+    JSON.stringify(members),
+    JSON.stringify(payments),
+    id,
+  );
+  return memberView(row(db, id)!) ?? 'not_found';
+}
+
+/** Legacy: a confirmed hold with no group_id can be marked paid with the host key. */
+export function markPaidByHostKey(
+  db: DatabaseSync,
+  id: string,
+  hostKey: string,
+  userId: string,
+): MemberHoldView | HoldView | 'not_found' | 'forbidden' | 'not_confirmed' | 'use_group' {
+  const r = row(db, id);
+  if (!r) return 'not_found';
+  if (!matches(r.host_key_hash, hostKey)) return 'forbidden';
+  if (r.group_id) return 'use_group';
+  if (r.status !== 'confirmed') return 'not_confirmed';
+  const payments = parsePayments(r.payments);
+  payments[userId] = 'paid';
+  db.prepare('UPDATE ticket_holds SET payments = ? WHERE id = ?').run(JSON.stringify(payments), id);
+  const linked = memberView(row(db, id)!);
+  return linked ?? view(row(db, id)!);
 }

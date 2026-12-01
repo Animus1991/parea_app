@@ -14,6 +14,7 @@ import type {
 import { DEFAULT_CHAT_PRIVACY } from '../types/chat';
 import { mockConversations, mockChatMessages, mockChatStories } from '../data/mockChatData';
 import { emitChatMessage, joinChatRoom } from '../lib/realtime/socket';
+import { addGroupRoomMember, ensureDirectRoom, ensureGroupRoom, syncGroupAdmission } from '../services/chatRoomsApi';
 import { isFirebaseConfigured as isFirebaseChatEnabled } from '../lib/firebaseConfig';
 import { SYS_COORDINATION_UNLOCKED, SYS_DM_UNLOCKED } from '../lib/chatSystemCopy';
 import { MAX_POPUP_WINDOWS, desktopPopupSlots, popupMaxFromViewport } from '../lib/popupChatLayout';
@@ -98,6 +99,7 @@ interface ChatState {
     participantUserIds: string[];
     meetingPoint?: string;
     openWindow?: boolean;
+    selfUserId?: string;
   }) => string;
   ensureDirectConversation: (input: {
     selfUserId: string;
@@ -105,6 +107,20 @@ interface ChatState {
     peerName: string;
     openWindow?: boolean;
   }) => string | null;
+}
+
+/** Register this person on the admission roster before Socket.IO join/send/call. */
+export async function prepareRelayAdmission(conversationId: string, selfId: string): Promise<void> {
+  const conv = useChatStore.getState().conversations.find((c) => c.id === conversationId);
+  if (conv?.type === 'direct' || conversationId.includes('_dm_')) {
+    const peer = conv?.participantUserIds.find((id) => id !== selfId);
+    if (peer) await ensureDirectRoom(conversationId, peer, selfId);
+    return;
+  }
+  const groupId = conv?.groupId ?? (conversationId.startsWith('conv_') ? conversationId.slice(5) : conversationId);
+  if (!groupId) return;
+  await ensureGroupRoom(groupId, selfId);
+  await addGroupRoomMember(groupId, selfId, selfId);
 }
 
 function previewForRich(input: SendRichMessageInput): { el: string; en: string } {
@@ -229,8 +245,10 @@ export const useChatStore = create<ChatState>()(
             sendFirebaseMessage(input.conversationId, input.senderId, wireBody),
           );
         } else {
-          joinChatRoom(input.conversationId);
-          emitChatMessage(input.conversationId, input.senderId, wireBody);
+          void prepareRelayAdmission(input.conversationId, input.senderId).then(() => {
+            joinChatRoom(input.conversationId);
+            emitChatMessage(input.conversationId, input.senderId, wireBody);
+          });
         }
         return id;
       },
@@ -506,7 +524,9 @@ export const useChatStore = create<ChatState>()(
         participantUserIds,
         meetingPoint,
         openWindow = false,
+        selfUserId,
       }) => {
+        if (selfUserId) void syncGroupAdmission(groupId, selfUserId, participantUserIds);
         const existing = get().conversations.find(
           (c) => c.groupId === groupId && c.type === 'event_group',
         );
@@ -594,6 +614,7 @@ export const useChatStore = create<ChatState>()(
               pair.every((id) => c.participantUserIds.includes(id))),
         );
         if (existing) {
+          void ensureDirectRoom(existing.id, peerUserId, selfUserId);
           if (openWindow) get().openConversation(existing.id, { maxWindows: popupMaxFromViewport() });
           return existing.id;
         }
@@ -629,6 +650,7 @@ export const useChatStore = create<ChatState>()(
           messages: [...s.messages, sysMsg],
         }));
 
+        void ensureDirectRoom(conversationId, peerUserId, selfUserId);
         if (openWindow) get().openConversation(conversationId, { maxWindows: popupMaxFromViewport() });
         return conversationId;
       },

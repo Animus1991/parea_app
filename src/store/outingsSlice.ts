@@ -37,10 +37,13 @@ import { placeForArea } from '../lib/miniOutings';
 import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOutings';
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
 import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
+import { ensureGroupRoom } from '../services/chatRoomsApi';
 import {
   cancelGroupHold,
   cancelVenueHold,
   createVenueHold,
+  linkHoldToGroup,
+  payHoldByHostKey,
   payHoldShare,
   readHoldAsHost,
   readHoldAsMember,
@@ -138,7 +141,7 @@ export interface OutingsSlice {
    * (needs the app's server). False when there is no server: the caller then
    * falls back to the demo hold.
    */
-  requestVenueHold: (groupId: string) => Promise<boolean>;
+  requestVenueHold: (groupId: string) => Promise<'created' | 'offline' | 'denied' | 'error'>;
   /** Φ29 — the venue's answer, if it came (host's device). */
   pullVenueHold: (groupId: string) => Promise<'pending' | 'confirmed' | 'declined' | 'cancelled' | null>;
   /** Φ29 — the link the host sends to the venue's box office. */
@@ -246,9 +249,19 @@ const MINI_DEFAULTS: Record<MiniOutingKind, { category: string; el: string; dura
   drink: { category: 'Food & Drink', el: 'Ένα ποτό', duration: '1h 30m' },
 };
 
+/** Keep host/venue secrets only when they belong to this hold, not a replacement. */
+export function venueSecretsForHold(
+  existing: TicketReservation | undefined,
+  holdId: string,
+): { hostKey?: string; venueKey?: string } {
+  const venue = existing?.venue;
+  if (!venue || venue.holdId !== holdId) return {};
+  return { hostKey: venue.hostKey, venueKey: venue.venueKey };
+}
+
 function ticketsFromMemberHold(group: Group, hold: MemberHoldViewDto): TicketReservation {
   const existing = group.tickets;
-  const venue = existing?.venue;
+  const secrets = venueSecretsForHold(existing, hold.id);
   const status: TicketReservation['status'] =
     hold.status === 'pending'
       ? 'awaiting_venue'
@@ -262,12 +275,12 @@ function ticketsFromMemberHold(group: Group, hold: MemberHoldViewDto): TicketRes
     provider: 'venue',
     status,
     unitPrice: hold.unitPrice,
-    createdAt: existing?.createdAt ?? new Date().toISOString(),
+    createdAt: existing?.id === hold.id ? existing.createdAt : new Date().toISOString(),
     payments: hold.payments,
     venue: {
       holdId: hold.id,
-      hostKey: venue?.hostKey,
-      venueKey: venue?.venueKey,
+      ...(secrets.hostKey ? { hostKey: secrets.hostKey } : {}),
+      ...(secrets.venueKey ? { venueKey: secrets.venueKey } : {}),
       note: hold.note || undefined,
       decidedAt: hold.decidedAt ?? undefined,
     },
@@ -774,11 +787,12 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const me = s.currentUser;
       const group = s.groups.find((g) => g.id === groupId);
       const event = group ? s.events.find((e) => e.id === group.eventId) : undefined;
-      if (!me || !group || !event || !isDoorPerson(group, me.id) || !event.isPaid) return false;
-      if (group.tickets && group.tickets.status !== 'cancelled' && group.tickets.status !== 'declined') return false;
+      if (!me || !group || !event || !isDoorPerson(group, me.id) || !event.isPaid) return 'error';
+      if (group.tickets && group.tickets.status !== 'cancelled' && group.tickets.status !== 'declined') return 'error';
       const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
       const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
       const hostKey = newHostKey();
+      await ensureGroupRoom(groupId, me.id);
       const created = await createVenueHold(
         {
           eventTitle: event.title,
@@ -790,9 +804,9 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
           hostFirstName: me.name.split(' ')[0],
         },
         hostKey,
-        { groupId, members: group.members, me: me.id },
+        { groupId, me: me.id },
       );
-      if (!created) return false;
+      if (created.ok === false) return created.reason;
       const tickets: TicketReservation = {
         id: created.id,
         provider: 'venue',
@@ -804,7 +818,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       };
       set((st) => ({ groups: st.groups.map((g) => (g.id === groupId ? { ...g, tickets } : g)) }));
       countAction('venue_hold_requested');
-      return true;
+      return 'created';
     },
 
     pullVenueHold: async (groupId) => {
@@ -874,18 +888,32 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       if (!before?.tickets || before.tickets.status !== 'awaiting_payments' || !(me.id in before.tickets.payments)) return false;
 
       if (before.tickets.provider === 'venue') {
-        const paid = await payHoldShare(groupId, me.id);
-        if (paid === 'error') return false;
-        if (paid !== 'unavailable') {
+        const holdId = before.tickets.venue?.holdId ?? before.tickets.id;
+        const hostKey = before.tickets.venue?.hostKey;
+        let paid = await payHoldShare(groupId, me.id, holdId);
+        if (paid === 'mismatch') {
+          await get().pullVenueHold(groupId);
+          return false;
+        }
+        if ((paid === 'error' || paid === 'unavailable') && hostKey) {
+          const linked = await linkHoldToGroup(holdId, hostKey, groupId, me.id);
+          if (linked !== 'unavailable' && linked !== 'error') paid = await payHoldShare(groupId, me.id, holdId);
+          else if (linked === 'error') {
+            const legacy = await payHoldByHostKey(holdId, hostKey, me.id);
+            if (legacy === 'unavailable' || legacy === false) return false;
+            set((st) => ({
+              groups: st.groups.map((g) => {
+                if (g.id !== groupId || !g.tickets || g.tickets.status !== 'awaiting_payments') return g;
+                return { ...g, tickets: settleReservation({ ...g.tickets, payments: { ...g.tickets.payments, [me.id]: 'paid' } }) };
+              }),
+            }));
+            paid = null;
+          } else return false;
+        }
+        if (paid === 'unavailable' || paid === 'error') return false;
+        if (paid && typeof paid !== 'string') {
           set((st) => ({
             groups: st.groups.map((g) => (g.id === groupId ? { ...g, tickets: ticketsFromMemberHold(g, paid) } : g)),
-          }));
-        } else {
-          set((st) => ({
-            groups: st.groups.map((g) => {
-              if (g.id !== groupId || !g.tickets || g.tickets.status !== 'awaiting_payments') return g;
-              return { ...g, tickets: settleReservation({ ...g.tickets, payments: { ...g.tickets.payments, [me.id]: 'paid' } }) };
-            }),
           }));
         }
       } else {
@@ -936,8 +964,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         const byKey = venue.hostKey ? await cancelVenueHold(venue.holdId, venue.hostKey) : null;
         if (byKey !== true) {
           const byHost = me ? await cancelGroupHold(groupId, me.id) : 'error';
-          if (byHost !== 'ok' && byKey !== null && byHost !== 'unavailable') return false;
-          if (byHost !== 'ok' && byKey === null && byHost === 'error') return false;
+          if (byHost !== 'ok') return false;
         }
       }
       set((st) => ({
@@ -1027,6 +1054,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         chatId: `chat_${groupId}`,
       } as Group;
       set((st) => ({ events: [...st.events, event], groups: [...st.groups, group] }));
+      void ensureGroupRoom(groupId, me.id);
       return groupId;
     },
 

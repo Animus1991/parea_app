@@ -29,17 +29,24 @@ const asView = (body: unknown): HoldViewDto | null => {
   return b && typeof b.id === 'string' && b.card && typeof b.status === 'string' ? (b as HoldViewDto) : null;
 };
 
+export type CreateHoldResult =
+  | { ok: true; id: string; venueKey: string }
+  | { ok: false; reason: 'offline' | 'denied' | 'error' };
+
 export async function createVenueHold(
   card: HoldCardDto,
   hostKey: string,
-  group: { groupId: string; members: string[]; me: string },
-): Promise<{ id: string; venueKey: string } | null> {
+  group: { groupId: string; me: string },
+): Promise<CreateHoldResult> {
   const res = await softCall('/api/ticket-holds', {
     method: 'POST',
-    ...jsonInit({ card, hostKey, groupId: group.groupId, members: group.members }, await identityHeaders(group.me)),
+    ...jsonInit({ card, hostKey, groupId: group.groupId }, await identityHeaders(group.me)),
   });
-  const b = res?.body as { id?: unknown; venueKey?: unknown } | null | undefined;
-  return res?.status === 201 && typeof b?.id === 'string' && typeof b.venueKey === 'string' ? { id: b.id, venueKey: b.venueKey } : null;
+  if (!res) return { ok: false, reason: 'offline' };
+  const b = res.body as { id?: unknown; venueKey?: unknown } | null | undefined;
+  if (res.status === 201 && typeof b?.id === 'string' && typeof b.venueKey === 'string') return { ok: true, id: b.id, venueKey: b.venueKey };
+  if (res.status === 401 || res.status === 403) return { ok: false, reason: 'denied' };
+  return { ok: false, reason: 'error' };
 }
 
 export interface MemberHoldViewDto {
@@ -66,13 +73,36 @@ export async function readHoldAsMember(groupId: string, me: string): Promise<Mem
   return res?.status === 200 ? asMemberView(res.body) : null;
 }
 
-export async function payHoldShare(groupId: string, me: string): Promise<MemberHoldViewDto | 'unavailable' | 'error'> {
+export async function payHoldShare(
+  groupId: string,
+  me: string,
+  holdId: string,
+): Promise<MemberHoldViewDto | 'unavailable' | 'mismatch' | 'error'> {
   const res = await softCall(`/api/ticket-holds/group/${encodeURIComponent(groupId)}/pay`, {
     method: 'POST',
-    ...jsonInit({}, await identityHeaders(me)),
+    ...jsonInit({ holdId }, await identityHeaders(me)),
+  });
+  if (!res) return 'unavailable';
+  if (res.status === 409 && (res.body as { error?: unknown } | null)?.error === 'Hold mismatch') return 'mismatch';
+  return (res.status === 200 && asMemberView(res.body)) || 'error';
+}
+
+export async function linkHoldToGroup(id: string, hostKey: string, groupId: string, me: string): Promise<MemberHoldViewDto | 'unavailable' | 'error'> {
+  const res = await softCall(`/api/ticket-holds/${encodeURIComponent(id)}/link`, {
+    method: 'POST',
+    ...jsonInit({ groupId }, { ...(await identityHeaders(me)), 'X-Host-Key': hostKey }),
   });
   if (!res) return 'unavailable';
   return (res.status === 200 && asMemberView(res.body)) || 'error';
+}
+
+export async function payHoldByHostKey(id: string, hostKey: string, me: string): Promise<boolean | 'unavailable'> {
+  const res = await softCall(`/api/ticket-holds/${encodeURIComponent(id)}/pay`, {
+    method: 'POST',
+    ...jsonInit({}, { ...(await identityHeaders(me)), 'X-Host-Key': hostKey }),
+  });
+  if (!res) return 'unavailable';
+  return res.status === 200;
 }
 
 export async function readHoldAsHost(id: string, hostKey: string): Promise<HoldViewDto | null> {
