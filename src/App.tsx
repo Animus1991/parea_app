@@ -166,6 +166,7 @@ export default function App() {
 
             <Route path="/agenda" element={<ErrorBoundary><MyCalendar /></ErrorBoundary>} />
             <Route path="/calendar" element={<Navigate to="/agenda" replace />} />
+            <Route path="/inbox" element={<Navigate to="/chats" replace />} />
             <Route path="/plans" element={<ErrorBoundary><Plans /></ErrorBoundary>} />
             <Route path="/buddy-seek" element={<ErrorBoundary><BuddySeek /></ErrorBoundary>} />
             <Route path="/history" element={<ErrorBoundary><History /></ErrorBoundary>} />

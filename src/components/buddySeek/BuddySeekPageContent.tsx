@@ -429,8 +429,8 @@ export default function BuddySeekPageContent() {
             sendJoin(preview.intent.id);
             toast.success(t('Αίτημα εστάλη', 'Request sent'), {
               action: {
-                label: t('Inbox', 'Inbox'),
-                onClick: () => navigate('/inbox'),
+                label: t('Συνομιλίες', 'Chats'),
+                onClick: () => navigate('/chats'),
               },
             });
           }}

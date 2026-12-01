@@ -437,10 +437,10 @@ export default function JoinGroupFlow() {
           </Button>
           <button
             type="button"
-            onClick={() => navigate('/inbox')}
+            onClick={() => navigate('/chats')}
             className="text-xs font-bold text-gray-500 underline underline-offset-2"
           >
-            {t('Άνοιξε Inbox', 'Open Inbox')}
+            {t('Άνοιξε τις συνομιλίες', 'Open chats')}
           </button>
           {quizOpen && <VibeQuizModal open={quizOpen} onClose={() => setQuizOpen(false)} />}
         </div>

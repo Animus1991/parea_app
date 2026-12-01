@@ -29,6 +29,14 @@ test.describe('404 handling', () => {
     await page.goto('/calendario');
     await expect(page.getByText(/404|Σφάλμα 404/i)).toBeVisible();
   });
+
+  test('an old /inbox link opens the chats, not a 404', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByRole('button', { name: /Explore as guest|Εξερεύνηση/i }).click();
+    await page.goto('/inbox');
+    await expect(page).toHaveURL('/chats');
+    await expect(page.getByText(/Σφάλμα 404/)).toHaveCount(0);
+  });
 });
 
 test.describe('client-side navigation', () => {
