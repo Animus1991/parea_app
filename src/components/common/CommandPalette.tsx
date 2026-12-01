@@ -329,19 +329,28 @@ export function CommandPalette() {
         openCopilot(language === 'el' ? item.promptEl : item.promptEn);
       } else if (item.conversationId) {
         const conv = conversations.find((c) => c.id === item.conversationId);
-        const liveGroup = Boolean(conv?.groupId && groups.some((g) => g.id === conv.groupId));
-        const frozen =
-          conv?.status === 'frozen' || conv?.status === 'reported' || conv?.status === 'expired';
-        if (conv?.type === 'event_group' && conv.groupId && !isDesktop && liveGroup && !frozen) {
-          navigate(`/chat/${conv.groupId}`);
-        } else {
-          openConversation(item.conversationId);
+        const perm = conv
+          ? canOpenConversation(currentUser, conv, {
+              groups,
+              companyJoinRequests,
+              blockedUserIds,
+            })
+          : null;
+        if (conv && perm?.canRead) {
+          const liveGroup = Boolean(conv.groupId && groups.some((g) => g.id === conv.groupId));
+          const frozen =
+            conv.status === 'frozen' || conv.status === 'reported' || conv.status === 'expired';
+          if (conv.type === 'event_group' && conv.groupId && !isDesktop && liveGroup && !frozen) {
+            navigate(`/chat/${conv.groupId}`);
+          } else {
+            openConversation(item.conversationId);
+          }
         }
       } else if (item.path) navigate(item.path);
       setOpen(false);
       setQuery('');
     },
-    [navigate, language, openConversation, isDesktop, conversations, groups],
+    [navigate, language, openConversation, isDesktop, conversations, groups, currentUser, companyJoinRequests, blockedUserIds],
   );
 
   /** Free-text that is not a page → Ask AI (mixed mode). */

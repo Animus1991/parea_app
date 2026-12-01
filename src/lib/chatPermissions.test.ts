@@ -50,4 +50,22 @@ describe('canOpenConversation', () => {
     expect(perm.canRead).toBe(true);
     expect(perm.canSend).toBe(false);
   });
+
+  it('denies a reported group chat after the viewer leaves the live group', () => {
+    const perm = canOpenConversation(viewer, groupChat({ status: 'reported' }), {
+      groups: [{ id: 'g1', members: ['u2'], eventId: 'nn1' }],
+      companyJoinRequests: [],
+    });
+    expect(perm.canRead).toBe(false);
+    expect(perm.canSend).toBe(false);
+  });
+
+  it('lets a former member read an expired group chat when the live group is gone', () => {
+    const perm = canOpenConversation(viewer, groupChat({ status: 'expired' }), {
+      groups: [],
+      companyJoinRequests: [],
+    });
+    expect(perm.canRead).toBe(true);
+    expect(perm.canSend).toBe(false);
+  });
 });

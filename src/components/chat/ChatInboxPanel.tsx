@@ -114,11 +114,13 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
                 {items.map((c) => {
                   const Icon = TYPE_ICON[c.type];
                   const perm = canOpenConversation(viewer, c, { groups, companyJoinRequests });
+                  if (!perm.canRead) return null;
                   return (
                     <li key={c.id}>
                       <button
                         type="button"
                         onClick={() => {
+                          if (!perm.canRead) return;
                           const group = c.groupId ? groups.find((g) => g.id === c.groupId) : undefined;
                           const id = group && c.type === 'event_group'
                             ? ensureEventGroupConversation({ groupId: group.id, eventId: group.eventId, title: c.title, participantUserIds: group.members, meetingPoint: group.meetingPoint })

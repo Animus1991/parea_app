@@ -26,6 +26,33 @@ export function canOpenConversation(
     return { canRead: false, canSend: false, canReport: false, canPersist: false, reasonIfLocked: { el: 'Αποκλεισμένη συνομιλία', en: 'Blocked conversation' } };
   }
 
+  const liveGroup = conversation.groupId
+    ? ctx.groups.find((g) => g.id === conversation.groupId)
+    : undefined;
+  const inLiveGroup = Boolean(liveGroup?.members.includes(viewer.id));
+  const groupBacked =
+    conversation.type === 'event_group' ||
+    conversation.type === 'group_to_group' ||
+    conversation.type === 'person_to_group' ||
+    conversation.type === 'group_to_person';
+  if (
+    groupBacked &&
+    conversation.groupId &&
+    !inLiveGroup &&
+    conversation.organizerUserId !== viewer.id
+  ) {
+    const expiredHistoryWithoutGroup = conversation.status === 'expired' && !liveGroup;
+    if (!expiredHistoryWithoutGroup) {
+      return {
+        canRead: false,
+        canSend: false,
+        canReport: false,
+        canPersist: false,
+        reasonIfLocked: { el: 'Δεν έχεις πρόσβαση', en: 'You do not have access' },
+      };
+    }
+  }
+
   if (conversation.status === 'frozen' || conversation.status === 'reported') {
     return {
       canRead: true,
@@ -43,30 +70,6 @@ export function canOpenConversation(
       canReport: false,
       canPersist: false,
       reasonIfLocked: { el: 'Η συνομιλία έληξε μετά την εκδήλωση', en: 'Chat expired after the event' },
-    };
-  }
-
-  const liveGroup = conversation.groupId
-    ? ctx.groups.find((g) => g.id === conversation.groupId)
-    : undefined;
-  const inLiveGroup = Boolean(liveGroup?.members.includes(viewer.id));
-  const groupBacked =
-    conversation.type === 'event_group' ||
-    conversation.type === 'group_to_group' ||
-    conversation.type === 'person_to_group' ||
-    conversation.type === 'group_to_person';
-  if (
-    groupBacked &&
-    conversation.groupId &&
-    !inLiveGroup &&
-    conversation.organizerUserId !== viewer.id
-  ) {
-    return {
-      canRead: false,
-      canSend: false,
-      canReport: false,
-      canPersist: false,
-      reasonIfLocked: { el: 'Δεν έχεις πρόσβαση', en: 'You do not have access' },
     };
   }
 
