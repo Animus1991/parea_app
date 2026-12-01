@@ -107,22 +107,16 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
       participantUserIds: myGroup.members,
     });
     const question = t(`Νέα ημερομηνία για «${event.title}»;`, `New date for “${event.title}”?`);
+    const dates = alternatives
+      .map((s, i) => `${i + 1}. ${formatPlanWhen(s.start.toISOString().slice(0, 10), hm(s.start), language)}`)
+      .join('\n');
     sendRichMessage({
       conversationId,
       senderId: me.id,
-      body: question,
-      type: 'poll',
-      poll: {
-        id: `poll_${Date.now()}`,
-        question,
-        options: alternatives.map((s, i) => ({
-          id: `opt_${i}`,
-          label: formatPlanWhen(s.start.toISOString().slice(0, 10), hm(s.start), language),
-          voterIds: [],
-        })),
-      },
+      body: `${question}\n${dates}`,
+      type: 'text',
     });
-    toast.success(t('Η ψηφοφορία μπήκε στη συνομιλία της παρέας', 'The poll is in your group chat'));
+    toast.success(t('Η πρόταση μπήκε στη συνομιλία της παρέας', 'The proposal is in your group chat'));
   };
 
   const kind = hour ? weatherKind(hour.code) : null;
@@ -213,7 +207,10 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
               <p className="mt-1 text-xs font-medium text-ink-muted">
                 {location.status === 'denied'
                   ? t('Δεν δόθηκε άδεια τοποθεσίας. Μπορείς να την αλλάξεις από τον browser.', 'Location was not allowed. You can change it in your browser.')
-                  : t('Με την άδειά σου. Μένει σε αυτή τη συσκευή.', 'With your permission. It stays on this device.')}
+                  : t(
+                      'Με την άδειά σου. Στέλνουμε μια στρογγυλεμένη θέση για την εκτίμηση διαδρομής.',
+                      'With your permission. We send a rounded position for the travel estimate.',
+                    )}
               </p>
             </>
           )}

@@ -128,6 +128,10 @@ export function dayFromNow(days: number, now: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
+export function isRollingDemoFixtureId(eventId: string): boolean {
+  return Boolean(MINI_OUTING_FIXTURE_OFFSETS[eventId] || NAKAMAS_NIGHT_FIXTURE_OFFSETS[eventId]);
+}
+
 export function withFreshMiniOutingDates<T extends { id: string; date: string; time?: string }>(
   events: T[],
   now: Date = new Date(),
@@ -143,6 +147,21 @@ export function withFreshMiniOutingDates<T extends { id: string; date: string; t
   });
 }
 
+/** Keep the date someone booked even if catalog/season helpers already rewrote it. */
+export function preserveLockedFixtureDates<T extends { id: string; date: string; time?: string }>(
+  events: T[],
+  prior: T[],
+  lockedEventIds: ReadonlySet<string>,
+): T[] {
+  if (lockedEventIds.size === 0) return events;
+  const priorById = new Map(prior.map((event) => [event.id, event]));
+  return events.map((event) => {
+    if (!lockedEventIds.has(event.id)) return event;
+    const saved = priorById.get(event.id);
+    return saved ? { ...event, date: saved.date, time: saved.time } : event;
+  });
+}
+
 /** Demo fixtures someone joined stay on the date they booked, not the rolling seed. */
 export function lockedMiniOutingFixtureIds<
   T extends { id: string; eventId: string; members: string[]; waitlist?: string[]; pendingMembers?: string[] },
@@ -150,7 +169,7 @@ export function lockedMiniOutingFixtureIds<
   const seedById = new Map(seedGroups.map((group) => [group.id, group]));
   const locked = new Set<string>();
   for (const group of groups) {
-    if (!MINI_OUTING_FIXTURE_OFFSETS[group.eventId]) continue;
+    if (!isRollingDemoFixtureId(group.eventId)) continue;
     const seed = seedById.get(group.id);
     const extraMember =
       !seed ||

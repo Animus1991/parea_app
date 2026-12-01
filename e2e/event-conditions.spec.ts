@@ -74,7 +74,7 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     for (const url of travelUrls) expect(url).toContain('from=37.976,23.735');
   });
 
-  test('a cancelled plan offers new dates and puts them to the group as a poll', async ({ page }) => {
+  test('a cancelled plan offers new dates and puts them to the group as a proposal', async ({ page }) => {
     await mockOpenMeteo(page);
     await enterDemoGuest(page);
     await page.goto('/plans');
@@ -97,7 +97,7 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     await expect(panel).toContainText('Καλύτερες νέες ημερομηνίες');
     await expect(panel.locator('[data-reschedule] ol > li')).toHaveCount(3);
     await panel.getByRole('button', { name: 'Πρότεινέ τες στην παρέα' }).click();
-    await expect(page.getByText('Η ψηφοφορία μπήκε στη συνομιλία της παρέας')).toBeVisible();
+    await expect(page.getByText('Η πρόταση μπήκε στη συνομιλία της παρέας')).toBeVisible();
   });
 
   test('plan cards carry the forecast chip that opens Before you go', async ({ page }) => {

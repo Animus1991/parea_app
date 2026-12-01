@@ -11,7 +11,7 @@ import { coerceAuthoredSeasonToLive } from "../lib/demoCatalogDates";
 import { withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
 import { eventCoverUrl } from "../lib/eventCover";
 import { isLiveCatalogEvent } from "../lib/eventDisplay";
-import { lockedMiniOutingFixtureIds, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
+import { lockedMiniOutingFixtureIds, preserveLockedFixtureDates, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
 import { applyDefaultCardImageDepthIfUnset } from "../lib/discoverCardImagePreview";
 import { mockUsers, currentUser } from "../data/mockUsers";
 import { mockNotifications } from "../data/mockNotifications";
@@ -478,10 +478,16 @@ export const useStore = create<AppState>()(
     set((state) => {
       // Demo ids follow this device's rolling schedule, as at start-up, so the
       // same event never shows one date on Plans and another on its own page.
-      const live = withFreshMiniOutingDates(
-        coerceAuthoredSeasonToLive(withFreshCatalogDates(apiEvents)),
-        new Date(),
-        lockedMiniOutingFixtureIds(state.groups, seedGroups()),
+      // Booked fixtures keep the date the person joined, not a later seed.
+      const locked = lockedMiniOutingFixtureIds(state.groups, seedGroups());
+      const live = preserveLockedFixtureDates(
+        withFreshMiniOutingDates(
+          coerceAuthoredSeasonToLive(withFreshCatalogDates(apiEvents)),
+          new Date(),
+          locked,
+        ),
+        state.events,
+        locked,
       );
       const apiIds = new Set(live.map((e) => e.id));
       const extras = state.events.filter((e) => !apiIds.has(e.id));
@@ -2394,17 +2400,19 @@ export const useStore = create<AppState>()(
         };
 
         const groups = mergeById(current.groups, p.groups);
-        const events = withFreshMiniOutingDates(
-          coerceAuthoredSeasonToLive(
-            withFreshCatalogDates(
-              mergeById(current.events, p.events).map((e) => {
-                const cover = eventCoverUrl(e);
-                return e.imageUrl === cover ? e : { ...e, imageUrl: cover };
-              }),
-            ),
+        const mergedEvents = mergeById(current.events, p.events).map((e) => {
+          const cover = eventCoverUrl(e);
+          return e.imageUrl === cover ? e : { ...e, imageUrl: cover };
+        });
+        const locked = lockedMiniOutingFixtureIds(groups, current.groups);
+        const events = preserveLockedFixtureDates(
+          withFreshMiniOutingDates(
+            coerceAuthoredSeasonToLive(withFreshCatalogDates(mergedEvents)),
+            new Date(),
+            locked,
           ),
-          new Date(),
-          lockedMiniOutingFixtureIds(groups, current.groups),
+          mergedEvents,
+          locked,
         );
         // isAdmin comes only from the trusted seeds, never from persisted
         // (user-editable) localStorage state.
