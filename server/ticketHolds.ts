@@ -175,7 +175,7 @@ const memberView = (r: Row): MemberHoldView | null => {
 };
 
 const latestForGroup = (db: DatabaseSync, groupId: string) =>
-  db.prepare('SELECT * FROM ticket_holds WHERE group_id = ? ORDER BY created_at DESC LIMIT 1').get(groupId) as Row | undefined;
+  db.prepare('SELECT * FROM ticket_holds WHERE group_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(groupId) as Row | undefined;
 
 export function createHold(
   db: DatabaseSync,
@@ -277,9 +277,11 @@ export function cancelHoldForGroup(
   db: DatabaseSync,
   groupId: string,
   identities: readonly string[],
-): 'ok' | 'not_found' | 'forbidden' {
+  holdId: string,
+): 'ok' | 'not_found' | 'forbidden' | 'mismatch' {
   const r = latestForGroup(db, groupId);
   if (!r) return 'not_found';
+  if (r.id !== holdId) return 'mismatch';
   if (!r.host_id || !identities.includes(r.host_id)) return 'forbidden';
   db.prepare("UPDATE ticket_holds SET status = 'cancelled' WHERE id = ?").run(r.id);
   return 'ok';

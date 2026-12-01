@@ -81,7 +81,7 @@ describe('seat holds confirmed by the venue (Φ29)', () => {
     const group = { groupId: 'g-repl', members: ['u1', 'u2'], hostId: 'u1' };
     const { id: first, venueKey } = createHold(db, card, HOST, new Date(), group);
     expect(decideHold(db, first, venueKey, 'confirmed', '')).toMatchObject({ status: 'confirmed' });
-    expect(cancelHoldForGroup(db, 'g-repl', ['u1'])).toBe('ok');
+    expect(cancelHoldForGroup(db, 'g-repl', ['u1'], first)).toBe('ok');
     const { id: second, venueKey: v2 } = createHold(db, { ...card, seats: 2 }, HOST, new Date(), group);
     expect(decideHold(db, second, v2, 'confirmed', '')).toMatchObject({ status: 'confirmed' });
     expect(markMemberPaid(db, 'g-repl', ['u2'], first, live('g-repl', group.members))).toBe('mismatch');
@@ -126,8 +126,8 @@ describe('seat holds confirmed by the venue (Φ29)', () => {
     const { id, venueKey } = createHold(db, card, HOST, new Date(), { groupId: 'g-cnc', members: ['u1', 'u2'], hostId: 'u1' });
     expect(decideHold(db, id, venueKey, 'confirmed', '')).toMatchObject({ status: 'confirmed' });
     expect(hasActiveGroupHold(db, 'g-cnc')).toBe(true);
-    expect(cancelHoldForGroup(db, 'g-cnc', ['u2'])).toBe('forbidden');
-    expect(cancelHoldForGroup(db, 'g-cnc', ['u1'])).toBe('ok');
+    expect(cancelHoldForGroup(db, 'g-cnc', ['u2'], id)).toBe('forbidden');
+    expect(cancelHoldForGroup(db, 'g-cnc', ['u1'], id)).toBe('ok');
     expect(hasActiveGroupHold(db, 'g-cnc')).toBe(false);
     expect(readHold(db, id, { venue: venueKey })).toMatchObject({ status: 'cancelled' });
     expect(readHoldForMember(db, 'g-cnc', ['u2'], live('g-cnc', ['u1', 'u2']))).toMatchObject({ status: 'cancelled' });
@@ -144,5 +144,18 @@ describe('seat holds confirmed by the venue (Φ29)', () => {
     const view = readHoldForMember(db, 'g-now', ['u1'], live('g-now', members));
     expect(view).toMatchObject({ seats: 3, payments: { u1: 'pending', u2: 'pending', u4: 'pending' } });
     if (typeof view === 'object' && view) expect('u3' in view.payments).toBe(false);
+  });
+
+  it('refuses to cancel a replacement hold when the displayed id is stale', () => {
+    const db = openTicketHoldsDb(':memory:');
+    const group = { groupId: 'g-stale', members: ['u1', 'u2'], hostId: 'u1' };
+    const { id: first } = createHold(db, card, HOST, new Date('2026-12-01T10:00:00.000Z'), group);
+    expect(cancelHoldForGroup(db, 'g-stale', ['u1'], first)).toBe('ok');
+    const { id: second } = createHold(db, { ...card, seats: 2 }, HOST, new Date('2026-12-01T10:00:01.000Z'), group);
+    expect(cancelHoldForGroup(db, 'g-stale', ['u1'], first)).toBe('mismatch');
+    expect(hasActiveGroupHold(db, 'g-stale')).toBe(true);
+    expect(readHold(db, second, { host: HOST })).toMatchObject({ status: 'pending' });
+    expect(cancelHoldForGroup(db, 'g-stale', ['u1'], second)).toBe('ok');
+    expect(hasActiveGroupHold(db, 'g-stale')).toBe(false);
   });
 });

@@ -39,16 +39,20 @@ import { buildReport, openMetricsDb, recordPing } from './server/loyaltyMetrics.
 import { sanitizePing } from './src/lib/loyaltyCore.ts';
 import {
   addRoomMember,
+  aliases as chatAliases,
   chatMembersOf,
-  ensureDirect,
-  ensureGroup,
+  ensureDirectTrusted,
+  ensureGroupTrusted,
   getRoom,
   identitiesFor,
   isChatMember,
   isChatMemberAny,
   isChatMemberAsync,
   isRoomHost,
+  onMemberRemoved,
+  openChatRoomsDb,
   removeRoomMember,
+  useChatRoomsDb,
 } from './server/chatMembership.ts';
 import {
   GROUP_ID_PATTERN,
@@ -110,6 +114,7 @@ interface RealtimeMessage {
 }
 
 async function startServer() {
+  useChatRoomsDb(openChatRoomsDb());
   const app = express();
   const httpServer = createHttpServer(app);
   // Socket.IO: same origin-policy as HTTP (was `origin: '*'`).
@@ -317,7 +322,7 @@ async function startServer() {
   const demoIdentityAllowed = AUTH.mode === 'off' && (!IS_PRODUCTION || process.env.ALLOW_DEMO_IDENTITY === 'true');
   const actorIdentities = (req: express.Request, res: express.Response): string[] => {
     const user = currentUser(res);
-    if (user && !user.anonymous) return identitiesFor({ uid: user.uid, email: user.email });
+    if (user && !user.anonymous) return identitiesFor({ uid: user.uid, email: user.email, emailVerified: user.emailVerified });
     const declared = req.get('X-Demo-User');
     return demoIdentityAllowed && validSeeAgainId(declared) ? [declared] : [];
   };
@@ -372,6 +377,7 @@ async function startServer() {
       const members = chatMembersOf(groupId);
       const hostId = getRoom(groupId)?.hostId;
       if (!members.length || !hostId) return res.status(403).json({ error: 'Not the host' });
+      if (card.seats !== members.length) return res.status(409).json({ error: 'Roster mismatch' });
       if (hasActiveGroupHold(holdsDb, groupId)) return res.status(409).json({ error: 'Hold already open' });
       return res.status(201).json(createHold(holdsDb, { ...card, seats: members.length }, hostKey, new Date(), { groupId, members, hostId }));
     }
@@ -412,9 +418,12 @@ async function startServer() {
     const parsed = memberHold(req, res);
     if ('error' in parsed) return res.status(parsed.error).json(parsed.body);
     if (limited(holdWriteLimiter, req, res)) return;
-    const result = cancelHoldForGroup(holdsDb, parsed.groupId, parsed.identities);
+    const holdId = (req.body as { holdId?: unknown } | undefined)?.holdId;
+    if (typeof holdId !== 'string' || !HOLD_ID_PATTERN.test(holdId)) return res.status(400).json({ error: 'Hold required' });
+    const result = cancelHoldForGroup(holdsDb, parsed.groupId, parsed.identities, holdId);
     if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
     if (result === 'forbidden') return res.status(403).json({ error: 'Not the host' });
+    if (result === 'mismatch') return res.status(409).json({ error: 'Hold mismatch' });
     res.json({ ok: true });
   });
   app.post('/api/ticket-holds/:id/link', (req, res) => {
@@ -453,7 +462,7 @@ async function startServer() {
     res.json(result);
   });
   const chatRoomLimiter = new RateLimiter(40, 60_000);
-  app.put('/api/chat-rooms/:id', (req, res) => {
+  app.put('/api/chat-rooms/:id', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const id = String(req.params.id);
     const identities = actorIdentities(req, res);
@@ -461,16 +470,19 @@ async function startServer() {
     if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
     if (limited(chatRoomLimiter, req, res)) return;
     const kind = (req.body as { kind?: unknown; peerId?: unknown } | undefined)?.kind;
+    const token = bearerToken(req.get('Authorization'));
+    const projectId = AUTH.mode === 'firebase' ? AUTH.projectId : undefined;
     if (kind === 'direct') {
       const peerId = (req.body as { peerId?: unknown }).peerId;
       if (typeof peerId !== 'string') return res.status(400).json({ error: 'Peer required' });
-      const result = ensureDirect(id, identities, peerId);
+      const result = await ensureDirectTrusted(id, identities, peerId, { token, projectId });
       if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
       if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
       return res.json({ ok: true });
     }
-    const result = ensureGroup(id, identities[identities.length - 1]);
+    const result = await ensureGroupTrusted(id, identities[identities.length - 1], { token, projectId, identities });
     if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
     res.status(result === 'created' ? 201 : 200).json({ ok: true });
   });
   app.post('/api/chat-rooms/:id/members', (req, res) => {
@@ -780,6 +792,25 @@ async function startServer() {
   // Φ29 — calls: one registry per server; ICE candidates come in bursts.
   const calls = new CallRegistry();
   const signalLimiter = new RateLimiter(300, 10_000);
+  onMemberRemoved((roomId, userId) => {
+    for (const alias of chatAliases(roomId)) {
+      void io.in(alias).fetchSockets().then((sockets) => {
+        for (const sock of sockets) {
+          const ids = (sock.data.identities as string[] | undefined) ?? [];
+          if (!ids.includes(userId)) continue;
+          const rooms = sock.data.joined as Set<string> | undefined;
+          rooms?.delete(alias);
+          rooms?.delete(roomId);
+          sock.leave(alias);
+          sock.leave(`call:${alias}`);
+          if (calls.leave(alias, sock.id)) {
+            io.to(`call:${alias}`).emit('call_peer_left', { conversationId: alias, peerId: sock.id });
+            io.to(alias).emit('call_state', calls.state(alias));
+          }
+        }
+      });
+    }
+  });
   // With Firebase configured the socket identity is the verified uid; a
   // self-declared userId is only honoured in demo mode (no project id).
   io.use(async (socket, next) => {
@@ -793,12 +824,15 @@ async function startServer() {
     const verified = socket.data.user as AuthUser | null;
     const declared = (socket.handshake.auth as { userId?: unknown } | undefined)?.userId;
     const identities = verified
-      ? identitiesFor({ uid: verified.uid, email: verified.email })
+      ? identitiesFor({ uid: verified.uid, email: verified.email, emailVerified: verified.emailVerified })
       : AUTH.mode === 'off' && typeof declared === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(declared)
         ? [declared]
         : [];
     const userId = identities[0];
     const joined = new Set<string>();
+    socket.data.identities = identities;
+    socket.data.joined = joined;
+    socket.data.userId = userId;
     const handshakeToken = typeof (socket.handshake.auth as { token?: unknown } | undefined)?.token === 'string'
       ? ((socket.handshake.auth as { token: string }).token)
       : null;
@@ -847,7 +881,8 @@ async function startServer() {
       const conversationId = typeof d.conversationId === 'string' ? d.conversationId : '';
       const to = typeof d.to === 'string' ? d.to : '';
       // Both ends must be in this call; the sender's identity is the server's, never the client's.
-      if (!userId || !calls.has(conversationId, socket.id) || !calls.has(conversationId, to)) return;
+      if (!userId || !isChatMemberAny(conversationId, identities)) return;
+      if (!calls.has(conversationId, socket.id) || !calls.has(conversationId, to)) return;
       if (signalLimiter.hit(socket.id) !== null) return;
       const signal = sanitizeCallSignal(d.signal);
       if (!signal) return;
@@ -877,8 +912,12 @@ async function startServer() {
         verified && data && typeof data === 'object' ? { ...(data as Record<string, unknown>), senderId: verified.uid } : data;
       const check = checkChatSend(payload, userId, joined);
       if (!check.ok) return;
-      if (chatLimiter.hit(socket.id) !== null) return;
       const d = data as { conversationId: string; body: string };
+      if (!isChatMemberAny(d.conversationId, identities)) {
+        joined.delete(d.conversationId);
+        return;
+      }
+      if (chatLimiter.hit(socket.id) !== null) return;
       const msg: RealtimeMessage = {
         id: `rt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         conversationId: d.conversationId,

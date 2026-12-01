@@ -1,17 +1,30 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   addRoomMember,
   chatMembersOf,
   ensureDirect,
+  ensureDirectTrusted,
   ensureGroup,
+  ensureGroupTrusted,
   identitiesFor,
   isChatMember,
   isChatMemberAny,
   isRoomHost,
+  onMemberRemoved,
+  openChatRoomsDb,
+  reloadChatRooms,
   rememberChatMembers,
   removeRoomMember,
+  setFirestoreRoomLookupForTests,
+  useChatRoomsDb,
 } from './chatMembership';
+import { createHold, decideHold, markMemberPaid, openTicketHoldsDb, readHoldForMember } from './ticketHolds';
+
+afterEach(() => {
+  setFirestoreRoomLookupForTests(null);
+  useChatRoomsDb(null);
+});
 
 describe('chat membership for calls and rooms', () => {
   it('lets seeded group members in, and nobody else', () => {
@@ -35,7 +48,8 @@ describe('chat membership for calls and rooms', () => {
     expect(isChatMember('g_new_room', 'hostA')).toBe(true);
     expect(isChatMemberAny('conv_g_new_room', ['hostA'])).toBe(true);
     expect(isChatMember('conv_g_new_room', 'friend')).toBe(false);
-    expect(addRoomMember('g_new_room', 'friend', ['friend'])).toBe('ok');
+    expect(addRoomMember('g_new_room', 'friend', ['friend'])).toBe('forbidden');
+    expect(addRoomMember('g_new_room', 'friend', ['hostA'])).toBe('ok');
     expect(isChatMember('g_new_room', 'friend')).toBe(true);
     expect(isChatMemberAny('conv_g_new_room', ['friend'])).toBe(true);
     expect(addRoomMember('g_new_room', 'stranger', ['other'])).toBe('forbidden');
@@ -59,10 +73,79 @@ describe('chat membership for calls and rooms', () => {
     expect(isChatMemberAny('conv_g_host_add', ['stranger'])).toBe(false);
   });
 
-  it('treats a Firebase uid linked by email as the seed member', () => {
-    expect(identitiesFor({ uid: 'firebase-alex', email: 'alex@nakamas.demo' })).toEqual(['firebase-alex', 'u1']);
-    expect(isChatMemberAny('g-nn1', identitiesFor({ uid: 'firebase-alex', email: 'alex@nakamas.demo' }))).toBe(true);
-    expect(isChatMemberAny('g-nn1', identitiesFor({ uid: 'firebase-stranger', email: 'nobody@example.com' }))).toBe(false);
+  it('treats a Firebase uid linked by a verified email as the seed member', () => {
+    expect(identitiesFor({ uid: 'firebase-alex', email: 'alex@nakamas.demo', emailVerified: true })).toEqual(['firebase-alex', 'u1']);
+    expect(isChatMemberAny('g-nn1', identitiesFor({ uid: 'firebase-alex', email: 'alex@nakamas.demo', emailVerified: true }))).toBe(true);
+    expect(isChatMemberAny('g-nn1', identitiesFor({ uid: 'firebase-stranger', email: 'nobody@example.com', emailVerified: true }))).toBe(false);
+  });
+
+  it('does not grant seed membership from an unverified email', () => {
+    expect(identitiesFor({ uid: 'firebase-alex', email: 'alex@nakamas.demo' })).toEqual(['firebase-alex']);
+    expect(identitiesFor({ uid: 'firebase-alex', email: 'alex@nakamas.demo', emailVerified: false })).toEqual(['firebase-alex']);
+    expect(isChatMemberAny('g-nn1', identitiesFor({ uid: 'firebase-alex', email: 'alex@nakamas.demo' }))).toBe(false);
+    expect(isChatMemberAny('g-nn1', identitiesFor({ uid: 'firebase-alex', email: 'alex@nakamas.demo', emailVerified: false }))).toBe(false);
+  });
+
+  it('seeds calendar groups with the full authorized roster before holds', () => {
+    expect(chatMembersOf('g-cal-5').sort()).toEqual(['u1', 'u2', 'u3']);
+    expect(isRoomHost('g-cal-5', ['u1'])).toBe(true);
+    expect(ensureGroup('g-cal-5', 'u1')).toBe('exists');
+    expect(chatMembersOf('g-cal-5').sort()).toEqual(['u1', 'u2', 'u3']);
+  });
+
+  it('refuses self-enrollment onto a room the caller is not already in', () => {
+    expect(ensureGroup('g_self_join', 'hostA')).toBe('created');
+    expect(addRoomMember('g_self_join', 'stranger', ['stranger'])).toBe('forbidden');
+    expect(isChatMember('g_self_join', 'stranger')).toBe(false);
+    expect(addRoomMember('g_self_join', 'hostA', ['hostA'])).toBe('ok');
+  });
+
+  it('drops membership hooks so sockets can be kicked after a leave', () => {
+    rememberChatMembers('g_kick', ['u1', 'u2']);
+    const seen: string[] = [];
+    const off = onMemberRemoved((roomId, userId) => seen.push(`${roomId}:${userId}`));
+    expect(removeRoomMember('g_kick', 'u2', ['u1'])).toBe('ok');
+    expect(seen).toEqual(['g_kick:u2']);
+    expect(isChatMember('g_kick', 'u2')).toBe(false);
+    off();
+  });
+
+  it('keeps membership across a restart so a member can read and pay a hold without opening chat', () => {
+    const roomsDb = openChatRoomsDb(':memory:');
+    useChatRoomsDb(roomsDb);
+    expect(ensureGroup('g_restart_hold', 'u1')).toBe('created');
+    expect(addRoomMember('g_restart_hold', 'u2', ['u1'])).toBe('ok');
+    const holds = openTicketHoldsDb(':memory:');
+    const card = { eventTitle: 'Restart', date: '2026-12-12', time: '21:30', area: 'Γκάζι', seats: 2, unitPrice: 12.5, hostFirstName: 'Αλέξης' };
+    const { id, venueKey } = createHold(holds, card, 'h'.repeat(32), new Date(), {
+      groupId: 'g_restart_hold',
+      members: chatMembersOf('g_restart_hold'),
+      hostId: 'u1',
+    });
+    expect(decideHold(holds, id, venueKey, 'confirmed', '')).toMatchObject({ status: 'confirmed' });
+    reloadChatRooms(roomsDb);
+    expect(isChatMember('g_restart_hold', 'u2')).toBe(true);
+    const liveNow = (uid: string) => isChatMember('g_restart_hold', uid);
+    expect(readHoldForMember(holds, 'g_restart_hold', ['u2'], liveNow)).toMatchObject({ id });
+    expect(markMemberPaid(holds, 'g_restart_hold', ['u2'], id, liveNow)).toMatchObject({
+      payments: { u2: 'paid' },
+    });
+  });
+
+  it('refuses to create a local room that would skip Firebase membership', async () => {
+    setFirestoreRoomLookupForTests(async () => ['real-host', 'real-member']);
+    await expect(
+      ensureGroupTrusted('g_fb_skip', 'attacker', { token: 't', projectId: 'p', identities: ['attacker'] }),
+    ).resolves.toBe('forbidden');
+    expect(isChatMember('g_fb_skip', 'attacker')).toBe(false);
+    await expect(
+      ensureGroupTrusted('g_fb_ok', 'real-member', { token: 't', projectId: 'p', identities: ['real-member'] }),
+    ).resolves.toBe('created');
+    expect(chatMembersOf('g_fb_ok').sort()).toEqual(['real-host', 'real-member']);
+    await expect(
+      ensureDirectTrusted('dm_fb_skip', ['attacker'], 'peer', { token: 't', projectId: 'p' }),
+    ).resolves.toBe('forbidden');
+    expect(isChatMember('dm_fb_skip', 'attacker')).toBe(false);
   });
 
   it('drops a departed member from the live roster used for holds', () => {

@@ -31,7 +31,7 @@ const asView = (body: unknown): HoldViewDto | null => {
 
 export type CreateHoldResult =
   | { ok: true; id: string; venueKey: string }
-  | { ok: false; reason: 'offline' | 'denied' | 'error' };
+  | { ok: false; reason: 'offline' | 'denied' | 'conflict' | 'error' };
 
 export async function createVenueHold(
   card: HoldCardDto,
@@ -46,6 +46,9 @@ export async function createVenueHold(
   const b = res.body as { id?: unknown; venueKey?: unknown } | null | undefined;
   if (res.status === 201 && typeof b?.id === 'string' && typeof b.venueKey === 'string') return { ok: true, id: b.id, venueKey: b.venueKey };
   if (res.status === 401 || res.status === 403) return { ok: false, reason: 'denied' };
+  if (res.status === 409 && (res.body as { error?: unknown } | null)?.error === 'Roster mismatch') {
+    return { ok: false, reason: 'conflict' };
+  }
   return { ok: false, reason: 'error' };
 }
 
@@ -140,11 +143,16 @@ export async function cancelVenueHold(id: string, hostKey: string): Promise<bool
   return res.status === 200;
 }
 
-export async function cancelGroupHold(groupId: string, me: string): Promise<'ok' | 'unavailable' | 'error'> {
+export async function cancelGroupHold(
+  groupId: string,
+  me: string,
+  holdId: string,
+): Promise<'ok' | 'unavailable' | 'mismatch' | 'error'> {
   const res = await softCall(`/api/ticket-holds/group/${encodeURIComponent(groupId)}/cancel`, {
     method: 'POST',
-    ...jsonInit({}, await identityHeaders(me)),
+    ...jsonInit({ holdId }, await identityHeaders(me)),
   });
   if (!res) return 'unavailable';
+  if (res.status === 409 && (res.body as { error?: unknown } | null)?.error === 'Hold mismatch') return 'mismatch';
   return res.status === 200 ? 'ok' : 'error';
 }

@@ -37,7 +37,7 @@ import { placeForArea } from '../lib/miniOutings';
 import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOutings';
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
 import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
-import { ensureGroupRoom } from '../services/chatRoomsApi';
+import { ensureGroupRoom, syncGroupAdmission } from '../services/chatRoomsApi';
 import {
   cancelGroupHold,
   cancelVenueHold,
@@ -141,7 +141,7 @@ export interface OutingsSlice {
    * (needs the app's server). False when there is no server: the caller then
    * falls back to the demo hold.
    */
-  requestVenueHold: (groupId: string) => Promise<'created' | 'offline' | 'denied' | 'error'>;
+  requestVenueHold: (groupId: string) => Promise<'created' | 'offline' | 'denied' | 'conflict' | 'error'>;
   /** Φ29 — the venue's answer, if it came (host's device). */
   pullVenueHold: (groupId: string) => Promise<'pending' | 'confirmed' | 'declined' | 'cancelled' | null>;
   /** Φ29 — the link the host sends to the venue's box office. */
@@ -792,7 +792,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
       const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
       const hostKey = newHostKey();
-      await ensureGroupRoom(groupId, me.id);
+      await syncGroupAdmission(groupId, me.id, group.members);
       const created = await createVenueHold(
         {
           eventTitle: event.title,
@@ -963,7 +963,11 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       if (venue) {
         const byKey = venue.hostKey ? await cancelVenueHold(venue.holdId, venue.hostKey) : null;
         if (byKey !== true) {
-          const byHost = me ? await cancelGroupHold(groupId, me.id) : 'error';
+          const byHost = me ? await cancelGroupHold(groupId, me.id, venue.holdId) : 'error';
+          if (byHost === 'mismatch') {
+            await get().pullVenueHold(groupId);
+            return false;
+          }
           if (byHost !== 'ok') return false;
         }
       }
