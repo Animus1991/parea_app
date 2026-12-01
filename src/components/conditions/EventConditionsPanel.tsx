@@ -6,7 +6,7 @@ import { useChatStore } from '../../store/chatStore';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { countNoun } from '../../lib/plural';
-import { formatPlanWhen } from '../../lib/dateLocale';
+import { formatPlanWhenDay } from '../../lib/dateLocale';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { parseDurationHours } from '../../lib/miniOutings';
@@ -27,6 +27,7 @@ const LEVEL_DOT: Record<ConditionLevel, string> = {
 };
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const slotWhen = (start: Date, language: string) => `${formatPlanWhenDay(start, language)} · ${hm(start)}`;
 
 function Row({ icon, children, className }: { icon: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
@@ -107,9 +108,7 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
       participantUserIds: myGroup.members,
     });
     const question = t(`Νέα ημερομηνία για «${event.title}»;`, `New date for “${event.title}”?`);
-    const dates = alternatives
-      .map((s, i) => `${i + 1}. ${formatPlanWhen(s.start.toISOString().slice(0, 10), hm(s.start), language)}`)
-      .join('\n');
+    const dates = alternatives.map((s, i) => `${i + 1}. ${slotWhen(s.start, language)}`).join('\n');
     sendRichMessage({
       conversationId,
       senderId: me.id,
@@ -265,7 +264,7 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
           <ol className="space-y-1.5">
             {alternatives.map((s) => (
               <li key={s.start.toISOString()} className="text-sm">
-                <span className="font-bold text-ink">{formatPlanWhen(s.start.toISOString().slice(0, 10), hm(s.start), language)}</span>
+                <span className="font-bold text-ink">{slotWhen(s.start, language)}</span>
                 {s.reasons.length > 0 && (
                   <span className="text-xs font-medium text-ink-muted"> · {s.reasons.map((r) => t(r.el, r.en)).join(' · ')}</span>
                 )}

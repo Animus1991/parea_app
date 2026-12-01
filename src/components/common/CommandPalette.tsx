@@ -41,6 +41,8 @@ import { useOverlayBehavior } from '../../hooks/useOverlayBehavior';
 import { isOrganizerUser, isPlatformAdmin } from '../../lib/roles';
 import { canOpenConversation } from '../../lib/chatPermissions';
 import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import type { ConversationType } from '../../types/chat';
 
 type PaletteMode = 'mixed' | 'pages' | 'actions';
 
@@ -51,6 +53,8 @@ interface CommandItem {
   icon: React.ElementType;
   path?: string;
   conversationId?: string;
+  conversationType?: ConversationType;
+  groupId?: string;
   /** Free-text prompt for Nakamas AI (action mode). */
   promptEl?: string;
   promptEn?: string;
@@ -81,6 +85,7 @@ export function CommandPalette() {
   const companyJoinRequests = useStore((s) => s.companyJoinRequests);
   const blockedUserIds = useStore((s) => s.blockedUserIds);
   const openConversation = useFittedOpenConversation();
+  const isDesktop = useMediaQuery('(min-width: 768px)');
   const closePalette = useCallback(() => {
     setOpen(false);
     setQuery('');
@@ -133,6 +138,8 @@ export function CommandPalette() {
         labelEn: c.title,
         icon: MessageSquare,
         conversationId: c.id,
+        conversationType: c.type,
+        groupId: c.groupId,
         path: c.groupId ? `/chat/${c.groupId}` : undefined,
         sectionEl: 'Συνομιλίες',
         sectionEn: 'Conversations',
@@ -320,12 +327,17 @@ export function CommandPalette() {
       if (item.path === '#ai') openCopilot();
       else if (item.kind === 'action' && (item.promptEl || item.promptEn)) {
         openCopilot(language === 'el' ? item.promptEl : item.promptEn);
-      } else if (item.conversationId) openConversation(item.conversationId);
-      else if (item.path) navigate(item.path);
+      } else if (item.conversationId) {
+        if (item.groupId && item.conversationType === 'event_group' && !isDesktop) {
+          navigate(`/chat/${item.groupId}`);
+        } else {
+          openConversation(item.conversationId);
+        }
+      } else if (item.path) navigate(item.path);
       setOpen(false);
       setQuery('');
     },
-    [navigate, language, openConversation],
+    [navigate, language, openConversation, isDesktop],
   );
 
   /** Free-text that is not a page → Ask AI (mixed mode). */

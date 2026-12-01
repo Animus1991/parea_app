@@ -171,10 +171,7 @@ export function lockedMiniOutingFixtureIds<
   for (const group of groups) {
     if (!isRollingDemoFixtureId(group.eventId)) continue;
     const seed = seedById.get(group.id);
-    const extraMember =
-      !seed ||
-      group.members.length !== seed.members.length ||
-      group.members.some((id) => !seed.members.includes(id));
+    const extraMember = !seed || group.members.some((id) => !seed.members.includes(id));
     const waitlisted = (group.waitlist?.length ?? 0) > (seed?.waitlist?.length ?? 0);
     const pending = (group.pendingMembers?.length ?? 0) > (seed?.pendingMembers?.length ?? 0);
     if (extraMember || waitlisted || pending) locked.add(group.eventId);

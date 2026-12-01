@@ -46,6 +46,30 @@ export function canOpenConversation(
     };
   }
 
+  const liveGroup = conversation.groupId
+    ? ctx.groups.find((g) => g.id === conversation.groupId)
+    : undefined;
+  const inLiveGroup = Boolean(liveGroup?.members.includes(viewer.id));
+  const groupBacked =
+    conversation.type === 'event_group' ||
+    conversation.type === 'group_to_group' ||
+    conversation.type === 'person_to_group' ||
+    conversation.type === 'group_to_person';
+  if (
+    groupBacked &&
+    conversation.groupId &&
+    !inLiveGroup &&
+    conversation.organizerUserId !== viewer.id
+  ) {
+    return {
+      canRead: false,
+      canSend: false,
+      canReport: false,
+      canPersist: false,
+      reasonIfLocked: { el: 'Δεν έχεις πρόσβαση', en: 'You do not have access' },
+    };
+  }
+
   if (!conversation.participantUserIds.includes(viewer.id) && conversation.organizerUserId !== viewer.id) {
     return {
       canRead: false,

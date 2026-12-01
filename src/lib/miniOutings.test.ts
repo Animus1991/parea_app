@@ -183,4 +183,15 @@ describe('mini outing last-minute filters', () => {
     );
     expect(afterSeason[0].date).toBe('2026-12-08');
   });
+
+  it('does not freeze a seed night when a seed member leaves without a replacement', () => {
+    const later = new Date('2026-12-10T12:00:00');
+    const locked = lockedMiniOutingFixtureIds(
+      [{ id: 'g-nn1', eventId: 'nn1', members: ['u2'] }],
+      [{ id: 'g-nn1', eventId: 'nn1', members: ['u2', 'u1'] }],
+    );
+    expect(locked.has('nn1')).toBe(false);
+    const rolled = withFreshMiniOutingDates([{ id: 'nn1', date: '2026-12-08', time: '20:30' }], later, locked);
+    expect(rolled[0].date).toBe(dayFromNow(7, later));
+  });
 });
