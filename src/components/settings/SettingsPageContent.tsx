@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search, CloudSun } from 'lucide-react';
+import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search, CloudSun, Activity } from 'lucide-react';
+import { clearLoyaltyData } from '../../lib/loyaltyMetrics';
 import { useUIStore } from '../../store/uiStore';
 import { HomeHeroModeSetting } from './HomeHeroModeSetting';
 import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
@@ -81,6 +82,9 @@ export default function SettingsPageContent() {
   const homeHeroMode = useStore((s) => s.homeHeroMode);
   const aiHintsHidden = useUIStore((s) => s.aiHintsHidden);
   const setAiHintsHidden = useUIStore((s) => s.setAiHintsHidden);
+  const metricsOptOut = useUIStore((s) => s.metricsOptOut);
+  const setMetricsOptOut = useUIStore((s) => s.setMetricsOptOut);
+  const privacySignal = typeof navigator !== 'undefined' && ((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true || navigator.doNotTrack === '1');
   const themePanelRef = useRef<HTMLDivElement>(null);
   const homeLayoutPanelRef = useRef<HTMLDivElement>(null);
   const availabilityPanelRef = useRef<HTMLDivElement>(null);
@@ -264,6 +268,30 @@ export default function SettingsPageContent() {
           onClick: () => {
             setAiHintsHidden(!aiHintsHidden);
             toast.message(aiHintsHidden ? t('Οι προτάσεις AI εμφανίζονται ξανά', 'AI suggestions are shown again') : t('Οι προτάσεις AI κρύφτηκαν', 'AI suggestions hidden'));
+          },
+        },
+        {
+          // Φ29 — anonymous counters only (no id, no pages, no names): see src/lib/loyaltyCore.ts.
+          icon: Activity,
+          label: t('Ανώνυμα στατιστικά επιστροφής', 'Anonymous return statistics'),
+          value: privacySignal
+            ? t('Ανενεργά (ο browser ζητά απόρρητο)', 'Off (your browser asks for privacy)')
+            : metricsOptOut
+              ? t('Ανενεργά', 'Off')
+              : t('Ενεργά — χωρίς αναγνωριστικό', 'On — no identifier'),
+          onClick: () => {
+            if (privacySignal) {
+              toast.message(t('Ο browser σου στέλνει σήμα απορρήτου (GPC/DNT): δεν στέλνουμε τίποτα.', 'Your browser sends a privacy signal (GPC/DNT): we send nothing.'));
+              return;
+            }
+            const next = !metricsOptOut;
+            setMetricsOptOut(next);
+            if (next) clearLoyaltyData();
+            toast.message(
+              next
+                ? t('Δεν στέλνεται πια τίποτα — και σβήστηκε ό,τι κρατούσε η συσκευή.', 'Nothing is sent any more — and what this device kept was erased.')
+                : t('Στέλνονται μόνο: ενεργή μέρα, εβδομάδα πρώτης χρήσης και πλήθος βασικών ενεργειών. Κανένα όνομα ή αναγνωριστικό.', 'Only sent: active day, first-use week and counts of key actions. No name or identifier.'),
+            );
           },
         },
         {

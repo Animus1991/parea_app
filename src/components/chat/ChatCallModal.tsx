@@ -5,6 +5,7 @@ import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { MeshCall, type CallSnapshot, type RemotePeer } from '../../lib/calls/meshCall';
 import { callSocket, fetchIceServers, waitForSocket, webRtcSupported } from '../../lib/calls/callTransport';
+import { countAction } from '../../lib/loyaltyMetrics';
 
 type Mode = 'video' | 'audio';
 /** live: connected to the call server · solo: no call server here, camera/mic check only. */
@@ -173,6 +174,16 @@ export function ChatCallModal({
   const [elapsed, setElapsed] = useState(0);
   const { local, reach, snap } = useCallSession(open, mode, conversationId, selfId);
   const hasLiveVideo = Boolean(local?.getVideoTracks().length);
+  // Loyalty metrics: a call counts once, when someone else is actually connected.
+  const someoneConnected = snap.peers.some((p) => p.state === 'connected');
+  const counted = useRef(false);
+  useEffect(() => {
+    if (!open) counted.current = false;
+    else if (someoneConnected && !counted.current) {
+      counted.current = true;
+      countAction('call_joined');
+    }
+  }, [open, someoneConnected]);
 
   useEffect(() => {
     if (!open) return;

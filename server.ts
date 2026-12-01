@@ -35,6 +35,8 @@ import {
 } from './server/invitesStore.ts';
 import { listMatches, openSeeAgainDb, sanitizePicks, submitPicks, validSeeAgainId } from './server/seeAgainStore.ts';
 import { CallRegistry, iceServersFromEnv, sanitizeCallSignal, type CallMode } from './server/calls.ts';
+import { buildReport, openMetricsDb, recordPing } from './server/loyaltyMetrics.ts';
+import { sanitizePing } from './src/lib/loyaltyCore.ts';
 import { HOLD_ID_PATTERN, cancelHold, createHold, decideHold, openTicketHoldsDb, readHold, sanitizeHoldCard, validKey } from './server/ticketHolds.ts';
 import {
   EVENT_ID_PATTERN,
@@ -367,6 +369,26 @@ async function startServer() {
     if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
     if (result === 'forbidden') return res.status(403).json({ error: 'Not your hold' });
     res.json({ ok: true });
+  });
+
+  // Φ29 — loyalty metrics: anonymous counters (src/lib/loyaltyCore.ts). Browsers
+  // that send Global Privacy Control or Do Not Track are not counted at all.
+  const metricsDb = openMetricsDb();
+  const metricsLimiter = new RateLimiter(20, 60_000);
+  app.post('/api/metrics/ping', (req, res) => {
+    if (process.env.METRICS_OFF === 'true' || req.get('Sec-GPC') === '1' || req.get('DNT') === '1') return res.sendStatus(204);
+    if (metricsLimiter.hit(ipKey(req)) !== null) return res.sendStatus(204);
+    const ping = sanitizePing(req.body);
+    if (!ping) return res.status(400).json({ error: 'Invalid ping' });
+    recordPing(metricsDb, ping);
+    res.status(200).json({ ok: true });
+  });
+  app.get('/api/metrics/report', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = currentUser(res);
+    const staff = user && (user.role === 'admin' || user.role === 'moderator');
+    if (!staff && !(AUTH.mode === 'off' && !IS_PRODUCTION)) return res.status(403).json({ error: 'Admins only' });
+    res.json(buildReport(metricsDb));
   });
 
   // Φ27 — live organizer calendar (Luma, adapted): calendar apps poll this

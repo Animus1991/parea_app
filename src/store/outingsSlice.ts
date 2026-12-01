@@ -38,6 +38,7 @@ import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOut
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
 import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
 import { cancelVenueHold, createVenueHold, readHoldAsHost } from '../services/ticketHoldsApi';
+import { countAction } from '../lib/loyaltyMetrics';
 import { matchKey, mutualAmong, type SeeAgainMatch } from '../lib/seeAgainCore';
 import { decodeReplyFragment, inviteShareUrl, newReplyToken, type InviteCard, type InviteReply } from '../lib/inviteCard';
 
@@ -365,6 +366,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
           return { ...g, checkIns };
         }),
       }));
+      countAction('checked_in');
       return { ok: true, userId, el: `Καλώς ήρθες, ${firstName}!`, en: `Welcome, ${firstName}!` };
     },
 
@@ -537,6 +539,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         replyToken: newReplyToken(),
       };
       set((st) => ({ planInvites: [...st.planInvites, invite] }));
+      countAction('invite_created');
       return invite.id;
     },
 
@@ -641,6 +644,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const existed = invite.responses.some((r) => r.name.toLocaleLowerCase('el') === decoded.reply.name.toLocaleLowerCase('el'));
       const saved = get().respondToPlanInvite(inviteId, decoded.reply.name, decoded.reply.status);
       if (!saved) return { result: 'invalid' };
+      if (!existed) countAction('invite_answered');
       return { result: existed ? 'updated' : 'recorded', reply: decoded.reply, groupId: invite.groupId };
     },
 
@@ -659,6 +663,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         return !mine || (mine.status !== r.status && mine.at < r.at);
       });
       if (changed.length === 0) return 0;
+      for (const r of changed) if (!current.responses.some((x) => key(x.name) === key(r.name))) countAction('invite_answered');
       set((st) => ({
         planInvites: st.planInvites.map((i) => {
           if (i.id !== inviteId) return i;
@@ -759,6 +764,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         venue: { holdId: created.id, hostKey, venueKey: created.venueKey },
       };
       set((st) => ({ groups: st.groups.map((g) => (g.id === groupId ? { ...g, tickets } : g)) }));
+      countAction('venue_hold_requested');
       return true;
     },
 
@@ -988,6 +994,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
           ...chosen.map((toUserId) => ({ fromUserId: me.id, toUserId, eventId, at })),
         ],
       }));
+      if (chosen.length > 0) countAction('see_again_sent');
       const server = await submitSeeAgainPicks(eventId, me.id, chosen);
       const mutual = server ? server.mutual : mutualAmong(get().seeAgainPicks, eventId, me.id, chosen);
       const connected = get().applySeeAgainMatches(mutual.map((userId) => ({ eventId, userId, at })));
@@ -1025,6 +1032,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       });
 
       for (const m of fresh) {
+        countAction('see_again_match');
         const name = (s.users.find((u) => u.id === m.userId)?.name ?? '').split(' ')[0] || '—';
         const title = s.events.find((e) => e.id === m.eventId)?.title ?? '';
         const isNew = connected.includes(m.userId);

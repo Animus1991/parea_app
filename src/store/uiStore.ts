@@ -27,6 +27,9 @@ interface UIState {
   /** Declutter: hide the page-level «Πες στο Nakamas AI» cards (the AI button stays in the header). */
   aiHintsHidden: boolean;
   setAiHintsHidden: (v: boolean) => void;
+  /** Φ29 — no anonymous return statistics from this browser (Settings → Privacy). */
+  metricsOptOut: boolean;
+  setMetricsOptOut: (v: boolean) => void;
   /** «Πριν πας» chip on event cards: only with a forecast, on every in-person event, or off. */
   cardConditions: 'forecast' | 'always' | 'off';
   setCardConditions: (v: 'forecast' | 'always' | 'off') => void;
@@ -65,6 +68,8 @@ export const useUIStore = create<UIState>()(
         })),
       aiHintsHidden: false,
       setAiHintsHidden: (aiHintsHidden) => set({ aiHintsHidden }),
+      metricsOptOut: false,
+      setMetricsOptOut: (metricsOptOut) => set({ metricsOptOut }),
       cardConditions: 'forecast',
       setCardConditions: (cardConditions) => set({ cardConditions }),
       quickNavLayout: DEFAULT_QUICK_NAV_LAYOUT,
@@ -134,6 +139,7 @@ export const useUIStore = create<UIState>()(
         navCollapsed: s.navCollapsed,
         quickNavLayout: s.quickNavLayout,
         aiHintsHidden: s.aiHintsHidden,
+        metricsOptOut: s.metricsOptOut,
         cardConditions: s.cardConditions,
         chatHatStyle: s.chatHatStyle,
         dismissedChatHats: s.dismissedChatHats,

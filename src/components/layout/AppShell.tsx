@@ -38,6 +38,7 @@ import { DESKTOP_DOCK_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useWallUnreadCount } from '../../hooks/useWallUnreadCount';
 import { useLiveCatalogDates } from '../../hooks/useLiveCatalogDates';
 import { useSeeAgainSync } from '../../hooks/useSeeAgainSync';
+import { useLoyaltyMetrics } from '../../hooks/useLoyaltyMetrics';
 import { useEnsurePendingFeedbackNotification } from '../../hooks/useEnsurePendingFeedbackNotification';
 import { useConditionsAlerts } from '../../hooks/useConditionsAlerts';
 import { useNotificationsToggle } from '../../hooks/useNotificationsToggle';
@@ -493,6 +494,7 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
 export function AppShell({ children }: { children: ReactNode }) {
   useLiveCatalogDates();
   useSeeAgainSync();
+  useLoyaltyMetrics();
   useEnsurePendingFeedbackNotification();
   // Weather heads-up for your own plans in the next 48 hours, in the bell.
   useConditionsAlerts();
