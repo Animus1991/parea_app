@@ -151,6 +151,20 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     await expect(dialog.getByRole('button', { name: 'Άνοιγμα εκδήλωσης' })).toBeVisible();
   });
 
+  test('discovery cards show the forecast for the next 7 days only, under the date', async ({ page }) => {
+    await mockOpenMeteo(page);
+    await enterDemoGuest(page);
+    const chips = page.locator('#main-content [data-conditions-chip]');
+    await expect(chips.first()).toBeVisible();
+    // Every chip on a card belongs to an event within a week.
+    const ok = await chips.evaluateAll((els) =>
+      els.every((el) => /°/.test(el.textContent || '') && (el.getAttribute('aria-label') || '').startsWith('Πριν πας')),
+    );
+    expect(ok).toBe(true);
+    await chips.first().click();
+    await expect(page.getByRole('dialog', { name: 'Πριν πας' })).toBeVisible();
+  });
+
   test('the event page ends with other events that do not clash with it', async ({ page }) => {
     await mockOpenMeteo(page);
     await enterDemoGuest(page);

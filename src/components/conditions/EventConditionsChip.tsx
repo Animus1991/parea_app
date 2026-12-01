@@ -16,16 +16,30 @@ import { WeatherIcon } from './WeatherIcon';
  * Small «☀ 18°» on a plan card: the forecast for that evening at a glance. A tap
  * opens «Πριν πας» (weather, trip, who is going) without leaving the list.
  */
-export function EventConditionsChip({ event, className, tone = 'surface' }: { event: Event; className?: string; tone?: 'surface' | 'photo' }) {
+export function EventConditionsChip({
+  event,
+  className,
+  tone = 'surface',
+  withinDays,
+}: {
+  event: Event;
+  className?: string;
+  tone?: 'surface' | 'photo';
+  /** Discovery cards: only events this close, and only with a forecast (no empty icons in the feed). */
+  withinDays?: number;
+}) {
   const { t } = useLanguage();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const setting = eventSetting(event);
-  const { forecast } = useForecast(event.lat, event.lng);
-  if (setting === 'online' || typeof event.lat !== 'number') return null;
   const start = getEventDateRange(event)?.start ?? null;
+  const soon = withinDays === undefined || (start !== null && start.getTime() > Date.now() && start.getTime() - Date.now() < withinDays * 86_400_000);
+  // Far-off events in a feed do not fetch at all.
+  const { forecast } = useForecast(soon ? event.lat : undefined, soon ? event.lng : undefined);
+  if (setting === 'online' || typeof event.lat !== 'number' || !soon) return null;
   const hour = start ? forecastAt(forecast, start) : null;
   const kind = hour ? weatherKind(hour.code) : null;
+  if (withinDays !== undefined && !hour) return null;
   const label = hour && kind
     ? t(`Πριν πας: ${hour.tempC}°, ${WEATHER_LABEL[kind].el.toLowerCase()}, βροχή ${hour.rainChance}%`, `Before you go: ${hour.tempC}°, ${WEATHER_LABEL[kind].en.toLowerCase()}, rain ${hour.rainChance}%`)
     : t('Πριν πας: καιρός, διαδρομή, ποιοι πάνε', 'Before you go: weather, trip, who is going');

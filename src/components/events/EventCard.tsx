@@ -38,6 +38,7 @@ import {
   translateEventTag,
 } from "../../lib/eventDisplay";
 import { eventCoverUrl } from "../../lib/eventCover";
+import { EventConditionsChip } from "../conditions/EventConditionsChip";
 import { eventTagPath, eventTagSlug } from "../../lib/eventTags";
 import { isDarkTheme } from "../../lib/themes";
 import { getEventGroupProgress } from "../../lib/groupUtils";
@@ -451,6 +452,11 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
           <span className="text-sm font-bold text-gray-900 leading-none">
             {day}
           </span>
+        </div>
+
+        {/* That evening's forecast under the date, for the next 7 days only; a tap opens «Πριν πας». */}
+        <div className="absolute left-3 top-[3.25rem] z-10 @[20rem]:top-[3.75rem]">
+          <EventConditionsChip event={event} tone="photo" withinDays={7} />
         </div>
 
         {/* Action buttons — top right, same 44×44 frames */}
