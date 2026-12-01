@@ -112,6 +112,15 @@ export async function expectNoSeriousAxeViolations(
   await page
     .waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), undefined, { timeout: 3000 })
     .catch(() => undefined);
+  // Motion components that fade in from JS (not WAAPI) start at inline `opacity: 0`
+  // and may not have begun yet; wait until they have, so axe sees the real colours.
+  await page
+    .waitForFunction(
+      () => ![...document.querySelectorAll<HTMLElement>('#main-content [style*="opacity: 0"]')].some((el) => el.style.opacity === '0'),
+      undefined,
+      { timeout: 3000 },
+    )
+    .catch(() => undefined);
   let builder = new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     // Leaflet pins overlap by design on dense maps — not app chrome controls.
