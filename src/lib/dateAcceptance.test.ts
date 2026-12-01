@@ -7,9 +7,23 @@ describe('date acceptance', () => {
       members: ['a', 'b'],
       dateAcceptedBy: ['a', 'b'],
       status: 'pending',
+      dateReconfirm: true,
     };
     expect(withDateAcceptance(pending).status).toBe('confirmed');
     expect(withDateAcceptance({ ...pending, members: ['a', 'b', 'c'] }).status).toBe('pending');
+  });
+
+  it('does not confirm a forming group that has not filled', () => {
+    const forming = {
+      members: ['host'],
+      dateAcceptedBy: ['host'],
+      status: 'pending',
+      targetSize: 4,
+    };
+    expect(withDateAcceptance(forming).status).toBe('pending');
+    expect(withDateAcceptance({ ...forming, members: ['host', 'a', 'b', 'c'], dateAcceptedBy: ['host', 'a', 'b', 'c'] }).status).toBe(
+      'confirmed',
+    );
   });
 
   it('reopens confirmed groups when a catalog override brings a new slot', () => {
@@ -18,7 +32,16 @@ describe('date acceptance', () => {
       [{ id: 'e1', date: '2026-12-05', time: '20:00' }],
       [{ id: 'e1', date: '2026-12-07', time: '19:00', scheduleOverride: true }],
     );
-    expect(groups[0]).toMatchObject({ status: 'pending', dateAcceptedBy: [] });
+    expect(groups[0]).toMatchObject({ status: 'pending', dateAcceptedBy: [], dateReconfirm: true });
+  });
+
+  it('starts a date round for forming groups on catalog hydration', () => {
+    const groups = reopenGroupsForMovedEvents(
+      [{ eventId: 'e1', status: 'pending' }],
+      [{ id: 'e1', date: '2026-12-05', time: '20:00' }],
+      [{ id: 'e1', date: '2026-12-07', time: '19:00', scheduleOverride: true }],
+    );
+    expect(groups[0]).toEqual({ eventId: 'e1', status: 'pending', dateAcceptedBy: [] });
   });
 
   it('clears prior acceptances when the event moves again', () => {
@@ -31,7 +54,7 @@ describe('date acceptance', () => {
     );
     expect(next).toEqual([
       { eventId: 'e1', status: 'pending', dateAcceptedBy: [] },
-      { eventId: 'e1', status: 'pending', dateAcceptedBy: [] },
+      { eventId: 'e1', status: 'pending', dateAcceptedBy: [], dateReconfirm: true },
     ]);
   });
 

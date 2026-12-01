@@ -128,8 +128,10 @@ export interface Group {
   pendingMembers: string[]; // User IDs that applied/paid and wait for completion
   targetSize: number; // e.g. 4
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
-  /** After a date move: members who accepted the new slot. Missing means no reconfirm is in progress. */
+  /** After a date move: members who accepted the new slot. Missing means no date round is in progress. */
   dateAcceptedBy?: string[];
+  /** True when the group was already confirmed (or cancelled after a full night) and only needs to re-accept the slot — not fill the roster again. */
+  dateReconfirm?: boolean;
   discountUnlocked: boolean;
   meetingPoint?: string; // Revealed upon confirmation
   isLiveTrackingActive?: boolean;
