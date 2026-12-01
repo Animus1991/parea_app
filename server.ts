@@ -35,6 +35,7 @@ import {
 } from './server/invitesStore.ts';
 import { listMatches, openSeeAgainDb, sanitizePicks, submitPicks, validSeeAgainId } from './server/seeAgainStore.ts';
 import { CallRegistry, iceServersFromEnv, sanitizeCallSignal, type CallMode } from './server/calls.ts';
+import { HOLD_ID_PATTERN, cancelHold, createHold, decideHold, openTicketHoldsDb, readHold, sanitizeHoldCard, validKey } from './server/ticketHolds.ts';
 import {
   EVENT_ID_PATTERN,
   RateLimiter,
@@ -136,7 +137,7 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Invite-Key, X-Demo-User');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Invite-Key, X-Demo-User, X-Host-Key, X-Venue-Key');
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
@@ -318,6 +319,54 @@ async function startServer() {
     if (iceLimiter.hit(clientKey(req, res)) !== null) return res.status(429).json({ error: 'Rate limit exceeded' });
     const user = currentUser(res);
     res.json({ iceServers: iceServersFromEnv(process.env, user?.uid ?? 'guest') });
+  });
+
+  // Φ29 — seat holds the venue confirms through a link (no account, no partnership needed).
+  const holdsDb = openTicketHoldsDb();
+  const holdWriteLimiter = new RateLimiter(10, 60_000);
+  app.post('/api/ticket-holds', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (limited(holdWriteLimiter, req, res)) return;
+    const card = sanitizeHoldCard((req.body as { card?: unknown } | undefined)?.card);
+    const hostKey = (req.body as { hostKey?: unknown } | undefined)?.hostKey;
+    if (!card || !validKey(hostKey)) return res.status(400).json({ error: 'Invalid request' });
+    res.status(201).json(createHold(holdsDb, card, hostKey));
+  });
+  app.get('/api/ticket-holds/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    if (!HOLD_ID_PATTERN.test(id)) return res.status(404).json({ error: 'Not found' });
+    if (limited(inviteReadLimiter, req, res)) return;
+    const venue = req.get('X-Venue-Key');
+    const host = req.get('X-Host-Key');
+    const result = readHold(holdsDb, id, { venue: validKey(venue) ? venue : undefined, host: validKey(host) ? host : undefined });
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Key required' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/:id/decision', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const venue = req.get('X-Venue-Key');
+    const decision = (req.body as { decision?: unknown } | undefined)?.decision;
+    if (!HOLD_ID_PATTERN.test(id) || !validKey(venue)) return res.status(403).json({ error: 'Venue key required' });
+    if (decision !== 'confirmed' && decision !== 'declined') return res.status(400).json({ error: 'Invalid decision' });
+    if (limited(holdWriteLimiter, req, res)) return;
+    const result = decideHold(holdsDb, id, venue, decision, (req.body as { note?: unknown }).note);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not this venue' });
+    if (result === 'already_decided') return res.status(409).json({ error: 'Already decided' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/:id/cancel', (req, res) => {
+    const id = String(req.params.id);
+    const host = req.get('X-Host-Key');
+    if (!HOLD_ID_PATTERN.test(id) || !validKey(host)) return res.status(403).json({ error: 'Host key required' });
+    if (limited(holdWriteLimiter, req, res)) return;
+    const result = cancelHold(holdsDb, id, host);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not your hold' });
+    res.json({ ok: true });
   });
 
   // Φ27 — live organizer calendar (Luma, adapted): calendar apps poll this

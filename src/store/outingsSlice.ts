@@ -21,6 +21,7 @@ import type {
   InviteResponse,
   PlanInvite,
   SeeAgainPick,
+  TicketReservation,
   Strike,
   StrikeKind,
   VibeProfile,
@@ -36,6 +37,7 @@ import { placeForArea } from '../lib/miniOutings';
 import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOutings';
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
 import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
+import { cancelVenueHold, createVenueHold, readHoldAsHost } from '../services/ticketHoldsApi';
 import { matchKey, mutualAmong, type SeeAgainMatch } from '../lib/seeAgainCore';
 import { decodeReplyFragment, inviteShareUrl, newReplyToken, type InviteCard, type InviteReply } from '../lib/inviteCard';
 
@@ -121,6 +123,16 @@ export interface OutingsSlice {
   pullInviteResponses: (inviteId: string) => Promise<number>;
   setPreMeet: (groupId: string, venueId: string | null, minutesBefore?: number) => void;
   reserveGroupTickets: (groupId: string) => boolean;
+  /**
+   * Φ29 — ask the venue itself to hold seats, through a link it confirms
+   * (needs the app's server). False when there is no server: the caller then
+   * falls back to the demo hold.
+   */
+  requestVenueHold: (groupId: string) => Promise<boolean>;
+  /** Φ29 — the venue's answer, if it came (host's device). */
+  pullVenueHold: (groupId: string) => Promise<'pending' | 'confirmed' | 'declined' | null>;
+  /** Φ29 — the link the host sends to the venue's box office. */
+  venueHoldLink: (groupId: string, origin: string) => string | null;
   payTicketShare: (groupId: string) => void;
   cancelGroupTickets: (groupId: string) => void;
   toggleFollowOrganizer: (organizerId: string) => void;
@@ -697,7 +709,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const group = s.groups.find((g) => g.id === groupId);
       const event = group ? s.events.find((e) => e.id === group.eventId) : undefined;
       if (!me || !group || !event || !isDoorPerson(group, me.id) || !event.isPaid) return false;
-      if (group.tickets && group.tickets.status !== 'cancelled') return false;
+      if (group.tickets && group.tickets.status !== 'cancelled' && group.tickets.status !== 'declined') return false;
       const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
       const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
       const tickets = activeTicketPartner().reserve({ groupId, eventId: event.id, memberIds: group.members, unitPrice });
@@ -712,6 +724,84 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         );
       }
       return true;
+    },
+
+    requestVenueHold: async (groupId) => {
+      const s = get();
+      const me = s.currentUser;
+      const group = s.groups.find((g) => g.id === groupId);
+      const event = group ? s.events.find((e) => e.id === group.eventId) : undefined;
+      if (!me || !group || !event || !isDoorPerson(group, me.id) || !event.isPaid) return false;
+      if (group.tickets && group.tickets.status !== 'cancelled' && group.tickets.status !== 'declined') return false;
+      const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
+      const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
+      const hostKey = newHostKey();
+      const created = await createVenueHold(
+        {
+          eventTitle: event.title,
+          date: event.date,
+          time: event.time,
+          area: event.locationArea,
+          seats: group.members.length,
+          unitPrice,
+          hostFirstName: me.name.split(' ')[0],
+        },
+        hostKey,
+      );
+      if (!created) return false;
+      const tickets: TicketReservation = {
+        id: created.id,
+        provider: 'venue',
+        status: 'awaiting_venue',
+        unitPrice,
+        createdAt: new Date().toISOString(),
+        payments: Object.fromEntries(group.members.map((id) => [id, 'pending' as const])),
+        venue: { holdId: created.id, hostKey, venueKey: created.venueKey },
+      };
+      set((st) => ({ groups: st.groups.map((g) => (g.id === groupId ? { ...g, tickets } : g)) }));
+      return true;
+    },
+
+    pullVenueHold: async (groupId) => {
+      const group = get().groups.find((g) => g.id === groupId);
+      const venue = group?.tickets?.venue;
+      if (!group?.tickets || !venue || group.tickets.status !== 'awaiting_venue') return null;
+      const hold = await readHoldAsHost(venue.holdId, venue.hostKey);
+      if (!hold || hold.status === 'pending' || hold.status === 'cancelled') return hold?.status === 'pending' ? 'pending' : null;
+      const confirmed = hold.status === 'confirmed';
+      set((st) => ({
+        groups: st.groups.map((g) =>
+          g.id === groupId && g.tickets?.status === 'awaiting_venue'
+            ? {
+                ...g,
+                tickets: {
+                  ...g.tickets,
+                  status: confirmed ? 'awaiting_payments' : 'declined',
+                  venue: { ...venue, note: hold.note || undefined, decidedAt: hold.decidedAt ?? undefined },
+                },
+              }
+            : g,
+        ),
+      }));
+      const note = hold.note ? ` «${hold.note}»` : '';
+      for (const uid of confirmed ? group.members : [get().currentUser?.id].filter((x): x is string => Boolean(x))) {
+        notifyMe(
+          'group',
+          confirmed
+            ? `Ο χώρος επιβεβαίωσε τις θέσεις της ομάδας.${note} Σημείωσε στη «Βραδιά μας» όταν πληρώσεις.`
+            : `Ο χώρος δεν μπορεί να κρατήσει θέσεις.${note} Μπορείς να ζητήσεις ξανά.`,
+          confirmed
+            ? `The venue confirmed the group's seats.${note} Mark it on «Our night» when you pay.`
+            : `The venue cannot hold seats.${note} You can ask again.`,
+          { groupId, eventId: group.eventId, forUserId: uid },
+        );
+      }
+      return confirmed ? 'confirmed' : 'declined';
+    },
+
+    venueHoldLink: (groupId, origin) => {
+      const venue = get().groups.find((g) => g.id === groupId)?.tickets?.venue;
+      return venue ? `${origin}/venue/${venue.holdId}#k=${encodeURIComponent(venue.venueKey)}` : null;
     },
 
     payTicketShare: (groupId) => {
@@ -760,6 +850,9 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const s = get();
       const group = s.groups.find((g) => g.id === groupId);
       if (!group?.tickets || !isDoorPerson(group, s.currentUser?.id) || group.tickets.status === 'issued') return;
+      // Φ29 — tell the venue too, so it does not keep seats for nobody.
+      const venue = group.tickets.venue;
+      if (venue && group.tickets.status === 'awaiting_venue') void cancelVenueHold(venue.holdId, venue.hostKey);
       set((st) => ({
         groups: st.groups.map((g) => (g.id === groupId && g.tickets ? { ...g, tickets: { ...g.tickets, status: 'cancelled' } } : g)),
       }));

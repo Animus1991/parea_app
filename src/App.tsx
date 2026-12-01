@@ -56,11 +56,12 @@ const Collections = lazy(routeLoaders.collections);
 const Tags = lazy(routeLoaders.tags);
 const InvitePublic = lazy(routeLoaders.invitePublic);
 const InviteReply = lazy(routeLoaders.inviteReply);
+const VenueHold = lazy(routeLoaders.venueHold);
 const OrganizerEmbed = lazy(routeLoaders.organizerEmbed);
 
 /** Pages anyone with the link may open, without an account (Φ27). */
 function isPublicPath(pathname: string): boolean {
-  return /^\/i\/[^/]+(\/r)?$/.test(pathname) || /^\/embed\/organizer\/[^/]+$/.test(pathname);
+  return /^\/i\/[^/]+(\/r)?$/.test(pathname) || /^\/venue\/[^/]+$/.test(pathname) || /^\/embed\/organizer\/[^/]+$/.test(pathname);
 }
 
 export default function App() {
@@ -109,6 +110,7 @@ export default function App() {
           <Routes location={location} key={location.pathname}>
             <Route path="/i/:inviteId" element={<ErrorBoundary><InvitePublic /></ErrorBoundary>} />
             <Route path="/i/:inviteId/r" element={<ErrorBoundary><InviteReply /></ErrorBoundary>} />
+            <Route path="/venue/:holdId" element={<ErrorBoundary><VenueHold /></ErrorBoundary>} />
             <Route path="/embed/organizer/:id" element={<ErrorBoundary><OrganizerEmbed /></ErrorBoundary>} />
           </Routes>
         </Suspense>

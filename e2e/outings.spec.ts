@@ -99,6 +99,15 @@ test.describe('Group outings', () => {
     await expect(call).toHaveCount(0);
   });
 
+  test('without a server, group tickets keep the demo hold and say nobody is charged (Φ29)', async ({ page }) => {
+    await enterDemoGuest(page);
+    await page.goto('/night/g2');
+    const panel = page.getByRole('region', { name: /Εισιτήρια ομάδας|Group tickets/ });
+    await panel.getByRole('button', { name: /Κράτησε \d+ θέσεις μαζί|Hold \d+ seats together/ }).click();
+    await expect(panel.getByRole('status')).toContainText(/Πλήρωσαν 0 από|0 of .* have paid/);
+    await expect(panel.getByText(/δεν γίνεται πραγματική χρέωση|nobody is charged/)).toBeVisible();
+  });
+
   test('women & non-binary groups open after the profile says so', async ({ page }) => {
     await enterDemoGuest(page);
     await page.goto('/events/nn2/join?groupId=g-nn2');

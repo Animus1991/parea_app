@@ -122,10 +122,23 @@ export interface PartnerVenue {
 export interface TicketReservation {
   id: string;
   provider: string;
-  status: 'awaiting_payments' | 'issued' | 'cancelled';
+  /**
+   * Φ29 — with the venue provider: awaiting_venue → (venue confirms)
+   * awaiting_payments → issued, or → declined. The demo starts at
+   * awaiting_payments.
+   */
+  status: 'awaiting_venue' | 'awaiting_payments' | 'issued' | 'declined' | 'cancelled';
   unitPrice: number;
   createdAt: string;
   payments: Record<string, 'pending' | 'paid'>;
+  /** Φ29 — the venue's confirmation link and its answer (host's device only). */
+  venue?: {
+    holdId: string;
+    hostKey: string;
+    venueKey: string;
+    note?: string;
+    decidedAt?: string;
+  };
 }
 
 /** Seat handed to the next person on the group waitlist, at face value (DICE, adapted). */
