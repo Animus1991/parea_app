@@ -34,6 +34,9 @@ export default defineConfig({
             ...(executablePath ? ['--no-sandbox'] : []),
             '--use-fake-ui-for-media-stream',
             '--use-fake-device-for-media-stream',
+            // Calls between two browsers on one machine: plain host candidates instead of
+            // mDNS names, which containers do not always resolve (real users have STUN/TURN).
+            '--disable-features=WebRtcHideLocalIpsWithMdns',
           ],
         },
       },

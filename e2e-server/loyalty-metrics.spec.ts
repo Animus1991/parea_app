@@ -15,8 +15,11 @@ test('return statistics carry no identifier, honour the privacy signal and the o
   expect(pings[0]).not.toMatch(/u1|Alex|\/|@|"id"|userId|path/);
 
   const report = await (await request.get('/api/metrics/report')).json();
-  expect(report.cohorts[0].installs).toBeGreaterThanOrEqual(1);
-  expect(report.cohorts[0].d1).toBeNull(); // under the privacy floor: no percentage
+  const cohort = report.cohorts.find((c: { cohort: string }) => c.cohort === body.cohort);
+  expect(cohort.installs).toBeGreaterThanOrEqual(1);
+  // Under the privacy floor a cohort shows no percentage; at or above it, a number.
+  if (cohort.installs < report.privacyFloor) expect(cohort.d1).toBeNull();
+  else expect(typeof cohort.d1).toBe('number');
 
   // A browser that sends Global Privacy Control is not counted, even if it pings.
   const gpc = await browser.newContext({ extraHTTPHeaders: { 'Sec-GPC': '1' } });
