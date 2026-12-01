@@ -141,6 +141,16 @@ describe.skipIf(!emulator)('firestore.rules', () => {
         await post('me', { base: 'only_me' });
         await post('fof', { base: 'friends_of_friends', reachIds: ['carol'] });
         await post('closed', { base: 'connections' }, { commentsDisabled: true });
+        await post('poll', { base: 'connections' }, {
+          poll: {
+            id: 'p1',
+            question: 'Πότε;',
+            options: [
+              { id: 'a', label: '20:00', voterIds: ['dave'] },
+              { id: 'b', label: '21:00', voterIds: [] },
+            ],
+          },
+        });
         // bob wrote on alice's wall; alice keeps others' posts to herself.
         await setDoc(doc(db, 'wallPosts/onAlice'), { authorId: 'bob', wallOwnerId: 'alice', text: 'hi', audience: { base: 'connections' }, createdAt: 1 });
         await setDoc(doc(db, 'wallSettings/alice'), { othersPostsAudience: { base: 'only_me' }, whoCanPost: { base: 'connections' }, whoCanComment: { base: 'connections' } });
@@ -173,6 +183,56 @@ describe.skipIf(!emulator)('firestore.rules', () => {
         await setDoc(doc(ctx.firestore(), 'socialGraph/alice'), { connections: ['bob', 'dave'], blocked: ['eve'] });
       });
       await assertFails(read('eve', 'pub'));
+    });
+
+    it('lets a reader change only their own poll vote', async () => {
+      const poll = (a: string[], b: string[], labelA = '20:00') => ({
+        poll: {
+          id: 'p1',
+          question: 'Πότε;',
+          options: [
+            { id: 'a', label: labelA, voterIds: a },
+            { id: 'b', label: '21:00', voterIds: b },
+          ],
+        },
+      });
+      const asBob = doc(as('bob'), 'wallPosts/poll');
+      // bob adds his own vote, then moves it.
+      await assertSucceeds(updateDoc(asBob, poll(['dave', 'bob'], [])));
+      await assertSucceeds(updateDoc(asBob, poll(['dave'], ['bob'])));
+      // bob cannot remove dave's vote, vote for carol, or rename an option.
+      await assertFails(updateDoc(asBob, poll([], ['bob'])));
+      await assertFails(updateDoc(asBob, poll(['dave'], ['bob', 'carol'])));
+      await assertFails(updateDoc(asBob, poll(['dave'], ['bob'], 'never')));
+      // a new poll starts with no votes.
+      await assertFails(
+        setDoc(doc(as('alice'), 'wallPosts/newPoll'), {
+          authorId: 'alice',
+          wallOwnerId: 'alice',
+          text: 'q',
+          audience: { base: 'connections' },
+          createdAt: serverTimestamp(),
+          ...poll(['bob'], []),
+        }),
+      );
+    });
+
+    it('accepts GIFs and Nakamas stickers as the app sends them, nothing else', async () => {
+      const svg = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><text>🙌</text></svg>');
+      const base = { authorId: 'alice', wallOwnerId: 'alice', text: '', audience: { base: 'connections' } };
+      const write = (id: string, media: Record<string, string>) =>
+        setDoc(doc(as('alice'), `wallPosts/${id}`), { ...base, ...media, createdAt: serverTimestamp() });
+      await assertSucceeds(write('gif', { gifUrl: 'https://media.giphy.com/media/x/giphy.gif', gifFallbackUrl: svg }));
+      await assertSucceeds(write('sticker', { gifUrl: '/chat-hats/01-plan.png', gifFallbackUrl: svg }));
+      await assertSucceeds(write('svgSticker', { gifUrl: svg }));
+      await assertFails(write('js', { gifUrl: 'javascript:alert(1)' }));
+      await assertFails(write('http', { gifUrl: 'http://example.com/a.gif' }));
+      await assertFails(write('path', { gifUrl: '/chat-hats/../../secret' }));
+      await assertFails(write('png', { gifUrl: 'data:image/png;base64,AAAA' }));
+      // comments take the same media
+      await assertSucceeds(
+        addDoc(collection(as('bob'), 'wallPosts/conn/comments'), { authorId: 'bob', text: '', gifUrl: '/chat-hats/05-wear.png', gifFallbackUrl: svg, createdAt: serverTimestamp() }),
+      );
     });
 
     it('applies the wall owner’s setting to posts others wrote there', async () => {

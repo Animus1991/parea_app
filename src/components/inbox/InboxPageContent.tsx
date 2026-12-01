@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../store';
 import { useLanguage } from '../../lib/i18n';
+import { countNoun } from '../../lib/plural';
 import { usePageContrast } from '../../hooks/usePageContrast';
 import { useChatStore } from '../../store/chatStore';
 import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
@@ -17,6 +18,8 @@ import { cn } from '../../lib/utils';
 import { INBOX_TYPO } from '../../lib/typographyTokens';
 import type { Conversation } from '../../types/chat';
 import { isEventPast } from '../../lib/eventDisplay';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
+import { useInboxConversations } from '../../hooks/useInboxConversations';
 
 type InboxTab = 'messages' | 'notifications';
 
@@ -43,6 +46,7 @@ export default function InboxPageContent() {
   const rawNotifications = useStore((s) => s.notifications);
   const notifications = rawNotifications.filter((n) => !n.forUserId || n.forUserId === currentUser?.id);
   const conversations = useChatStore((s) => s.conversations);
+  const inboxConversations = useInboxConversations();
   const openConversation = useFittedOpenConversation();
   const setInboxOpen = useChatStore((s) => s.setInboxOpen);
   const ensureEventGroupConversation = useChatStore((s) => s.ensureEventGroupConversation);
@@ -51,18 +55,14 @@ export default function InboxPageContent() {
   const [activeTab, setActiveTab] = useState<InboxTab>('messages');
   const [search, setSearch] = useState('');
   const [chatFilter, setChatFilter] = useState<'active' | 'past'>('active');
+  const [chatLimit, setChatLimit] = useState(12);
 
   /** Page density of the same chatStore truth the popup inbox uses. */
   const inboxRows = useMemo((): InboxRow[] => {
     if (!currentUser) return [];
     const now = new Date();
 
-    const fromConversations: InboxRow[] = conversations
-      .filter(
-        (c) =>
-          c.status !== 'archived' &&
-          (c.participantUserIds.includes(currentUser.id) || c.type === 'support'),
-      )
+    return inboxConversations
       .map((c: Conversation) => {
         const group = c.groupId ? groups.find((g) => g.id === c.groupId) : undefined;
         const event = c.eventId
@@ -87,33 +87,7 @@ export default function InboxPageContent() {
         };
       });
 
-    // Legacy groups without a chatStore conversation yet (pre-bridge memberships).
-    const coveredGroupIds = new Set(
-      fromConversations.map((r) => r.groupId).filter(Boolean) as string[],
-    );
-    const legacyGroups: InboxRow[] = groups
-      .filter((g) => g.members.includes(currentUser.id) && !coveredGroupIds.has(g.id))
-      .map((g) => {
-        const event = events.find((e) => e.id === g.eventId);
-        const isPast = event?.date ? isEventPast(event, now) : false;
-        return {
-          key: `group_${g.id}`,
-          title: event?.title ?? t('Nakamas Εκδήλωσης', 'Event Nakamas'),
-          imageUrl: event?.imageUrl,
-          previewEl: 'Πάτα για συνομιλία',
-          previewEn: 'Tap to open chat',
-          unread: 0,
-          members: g.members.length,
-          isPast,
-          groupId: g.id,
-          conversationId: `conv_${g.id}`,
-        };
-      });
-
-    return [...fromConversations, ...legacyGroups].sort(
-      (a, b) => Number(b.unread > 0) - Number(a.unread > 0),
-    );
-  }, [conversations, groups, events, currentUser, t]);
+  }, [inboxConversations, groups, events, currentUser, t]);
 
   const filteredChats = useMemo(() => {
     return inboxRows.filter((c) => {
@@ -297,7 +271,7 @@ export default function InboxPageContent() {
               />
             ) : (
               <div className={cn('divide-y', p.isDark ? 'divide-white/5' : 'divide-gray-100')}>
-                {filteredChats.map((chat) => (
+                {filteredChats.slice(0, chatLimit).map((chat) => (
                   <button
                     key={chat.key}
                     type="button"
@@ -308,24 +282,18 @@ export default function InboxPageContent() {
                     )}
                   >
                     <div className="relative shrink-0">
-                      {chat.imageUrl ? (
-                        <img
-                          src={chat.imageUrl}
-                          alt=""
-                          className="w-12 h-12 rounded-full object-cover border-2 border-white/20"
-                        />
-                      ) : (
-                        <div
-                          className={cn(
-                            'w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg text-white',
-                            p.isDark
-                              ? 'bg-gradient-to-br from-cyan-600 to-blue-700'
-                              : 'bg-gradient-to-br from-cyan-400 to-blue-500',
-                          )}
-                        >
-                          {chat.title.charAt(0)}
-                        </div>
-                      )}
+                      {/* Photo, or the first letters when there is none or it fails to load. */}
+                      <div
+                        className={cn(
+                          'w-12 h-12 overflow-hidden rounded-full flex items-center justify-center font-bold text-base text-white',
+                          chat.imageUrl && 'border-2 border-white/20',
+                          p.isDark
+                            ? 'bg-gradient-to-br from-cyan-600 to-blue-700'
+                            : 'bg-gradient-to-br from-cyan-400 to-blue-500',
+                        )}
+                      >
+                        <PhotoOrInitials src={chat.imageUrl} name={chat.title} />
+                      </div>
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -347,12 +315,23 @@ export default function InboxPageContent() {
                       </p>
                     </div>
                     {chat.unread > 0 && (
-                      <span className={cn('bg-brand text-white min-w-[20px] h-5 flex items-center justify-center rounded-full shrink-0 shadow-soft', INBOX_TYPO.unread)}>
+                      <span className={cn('bg-brand text-brand-fg min-w-[20px] h-5 flex items-center justify-center rounded-full shrink-0 shadow-soft', INBOX_TYPO.unread)}>
                         {chat.unread}
                       </span>
                     )}
                   </button>
                 ))}
+                {filteredChats.length > chatLimit && (
+                  <div className="flex justify-center p-3">
+                    <button
+                      type="button"
+                      onClick={() => setChatLimit((n) => n + 12)}
+                      className="min-h-8 rounded-full border border-border bg-surface-raised px-4 text-xs font-bold text-ink hover:border-border-strong"
+                    >
+                      {t(`Περισσότερες συνομιλίες (${filteredChats.length - chatLimit})`, `More conversations (${filteredChats.length - chatLimit})`)}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -386,7 +365,7 @@ export default function InboxPageContent() {
             <>
               <div className={cn('px-4 py-3 border-b flex items-center justify-between', p.borderB)}>
                 <h3 className={cn('font-bold text-sm', p.head)}>
-                  {t(`${unreadNotifications} νέες`, `${unreadNotifications} new`)}
+                  {t(countNoun(unreadNotifications, 'νέα', 'νέες'), `${unreadNotifications} new`)}
                 </h3>
                 <button
                   type="button"

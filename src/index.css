@@ -1,6 +1,15 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Outfit:wght@700;800;900&family=Poppins:wght@600;700;800&display=swap');
 @import "tailwindcss";
 
+@keyframes reaction-pop {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.25); }
+}
+
+@utility animate-reaction-pop {
+  animation: reaction-pop 220ms ease-out;
+}
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 
@@ -99,9 +108,9 @@
   /* Reserved phone dock (Find Nakamas) sitting on top of the tab bar.
      min-h-11 plus the pill border — keep in sync with MobileDock. */
   --mobile-dock-h: 48px;
-  /* Floated straw-hat chat control (w-24 / md:w-28). */
-  --chat-hat-fab: 6rem;
-  --chat-hat-bottom: calc(var(--bottom-nav-total) + 6px + env(safe-area-inset-bottom, 0px));
+  /* Floated straw-hat chat control (w-20 / md:w-28). */
+  --chat-hat-fab: 5rem;
+  --chat-hat-bottom: calc(var(--bottom-nav-total) + 10px + env(safe-area-inset-bottom, 0px));
   --chat-hat-bottom-event: calc(var(--bottom-nav-total) + 5.25rem + env(safe-area-inset-bottom, 0px));
   --chat-hat-bottom-composer: 7rem;
   /* BottomNav + fab-zone gap + dock + air so the last card sits fully above the pill. */
@@ -127,6 +136,12 @@
 /* Straw-hat FAB + the surfaces that must clear its full rectangle. */
 .chat-hat-fab {
   bottom: var(--chat-hat-bottom);
+}
+/* Floating controls must never sit on top of an open modal or its scrim. */
+body:has([role='dialog'], [role='alertdialog']) .chat-hat-fab,
+body:has([role='dialog'], [role='alertdialog']) .mobile-dock {
+  opacity: 0;
+  pointer-events: none;
 }
 .chat-hat-fab[data-placed] {
   bottom: auto;
@@ -255,7 +270,8 @@ body[data-search-open] .mobile-dock {
 }
 [data-theme="vibrant-dark"],
 [data-theme="bento-dark"],
-[data-theme="neon-dark"] {
+[data-theme="neon-dark"],
+[data-theme="classic-dark"] {
   --color-ink: #ffffff;
   --color-ink-muted: #e5e7eb;
   --color-ink-faint: #d1d5db;
@@ -316,6 +332,23 @@ body[data-search-open] .mobile-dock {
   --color-hero-to: #065f46;
   --color-hero-accent-from: #a7f3d0;
   --color-hero-accent-to: #99f6e4;
+}
+[data-theme="classic-dark"] {
+  /* Teal-tinted neutrals matching the calm classic palette */
+  --color-surface: #101a1a;
+  --color-surface-raised: #16211f;
+  --color-border: rgb(45 75 72 / 0.5);
+  --color-border-strong: rgb(56 94 90 / 0.7);
+  --color-accent: #2dd4bf;
+  --color-accent-strong: #5eead4;
+  --color-accent-soft: rgb(19 78 74 / 0.25);
+  /* Light accent chip → dark fg for AA on teal */
+  --color-accent-fg: #042f2e;
+  /* Deep teal hero: anti-glow, AA-safe */
+  --color-hero-from: #0f766e;
+  --color-hero-to: #115e59;
+  --color-hero-accent-from: #99f6e4;
+  --color-hero-accent-to: #a7f3d0;
 }
 [data-theme="activebuddies"] {
   --color-ink: hsl(220 14% 12%);
@@ -559,6 +592,23 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
 @utility text-count {
   font-size: 0.5625rem;
   line-height: 1.4;
+}
+
+/*
+ * Calendar day cells: event titles show only when the cell is wide enough to
+ * read them (desktop cells are about 72px at 1280px). The photos always show;
+ * the day button names the date and how many events it has.
+ */
+.cal-cell {
+  container-type: inline-size;
+}
+.cal-cell-text {
+  display: none;
+}
+@container (min-width: 8rem) {
+  .cal-cell-text {
+    display: block;
+  }
 }
 
 /* Readable card prose/lists under 12px card titles (11.04px, > 10px micro/buttons) */

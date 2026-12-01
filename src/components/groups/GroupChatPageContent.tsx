@@ -34,6 +34,7 @@ import { useGroupChatMessages, type GroupChatMessage } from "../../hooks/useGrou
 import { useChatStore } from "../../store/chatStore";
 import { toChatMessage } from "../../lib/chatMessageAdapters";
 import type { ChatReplyRef } from "../../types/chat";
+import type { User } from "../../types";
 import { ChatMessageBubble } from "../chat/ChatMessageBubble";
 import { ChatComposerTools } from "../chat/ChatComposerTools";
 import { ChatStoriesStrip } from "../chat/ChatStoriesStrip";
@@ -58,6 +59,7 @@ import { formatPlanWhen } from '../../lib/dateLocale';
 import { showNightCoordinationTools, translateEventTag } from '../../lib/eventDisplay';
 import { formatLocationArea } from '../../lib/eventDisplay';
 import { PhotoOrInitials } from '../common/PhotoOrInitials';
+import { EventCoverImg } from '../common/EventCoverImg';
 
 /** Room under the newest message so the floating chats button (desktop) never covers it. */
 const VIRTUOSO_SPACER = { Footer: () => <div aria-hidden className="h-2 md:h-14" /> };
@@ -250,7 +252,7 @@ export default function GroupChatPageContent() {
       <div className={cn(PAGE_FILL, "py-6")}>
         <EmptyState
           character="helper"
-          title={t('Το Chat δεν βρέθηκε', 'Chat not found')}
+          title={t('Η συνομιλία δεν βρέθηκε', 'Chat not found')}
           description={t(
             'Ίσως διαγράφηκε η ομάδα ή ο σύνδεσμος είναι λάθος.',
             'The group may have been removed, or the link is wrong.',
@@ -270,11 +272,11 @@ export default function GroupChatPageContent() {
         <h1 className={cn(APP_TYPO.pageTitle, "text-ink")}>{t('Συνομιλία ομάδας', 'Group chat')}</h1>
         <div className="rounded-2xl border border-border bg-surface-raised p-4">
           <p className="text-sm font-bold text-ink">
-            {t('Αυτό το chat είναι μόνο για τα μέλη της ομάδας.', 'This chat is only for group members.')}
+            {t('Αυτή η συνομιλία είναι μόνο για τα μέλη της ομάδας.', 'This chat is only for group members.')}
           </p>
           {onWaitlist && (
             <p className="mt-2 text-xs font-medium text-ink-muted">
-              {t('Είσαι στη λίστα αναμονής — όταν μπεις, ανοίγει και το chat.', 'You are on the waitlist — chat opens once you join.')}
+              {t('Είσαι στη λίστα αναμονής. Όταν μπεις, ανοίγει και η συνομιλία.', 'You are on the waitlist — chat opens once you join.')}
             </p>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -299,9 +301,9 @@ export default function GroupChatPageContent() {
   // Host or event organizer only: being an organizer elsewhere grants nothing here.
   const isGroupAdmin = canModerateGroup(currentUser, group, event);
 
-  const groupMembersDetailed = group.members.map(
-    (mId) => users.find((u) => u.id === mId) || currentUser,
-  );
+  const groupMembersDetailed = group.members
+    .map((mId) => users.find((u) => u.id === mId) || currentUser)
+    .filter((u): u is User => Boolean(u));
   const potentialNewMembers = users.filter(
     (u) => !group.members.includes(u.id) && !u.isOrganizer,
   );
@@ -309,7 +311,7 @@ export default function GroupChatPageContent() {
   const renderMessage = (index: number, msg: GroupChatMessage) => {
     const isSystem = msg.senderId === "system" && msg.type !== "location";
     const isLocationMsg = msg.type === "location";
-    const isMe = msg.senderId === currentUser.id;
+    const isMe = msg.senderId === currentUser?.id;
 
     if (isSystem) {
       return (
@@ -514,7 +516,7 @@ export default function GroupChatPageContent() {
                             <Video className="h-4 w-4" aria-hidden /> {t('Βιντεοκλήση', 'Video call')}
                           </button>
                           <button role="menuitem" type="button" onClick={() => { setShowStories((s) => !s); setToolsOpen(false); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-medium text-ink hover:bg-surface">
-                            <Images className="h-4 w-4" aria-hidden /> {t('Πολυμέσα και stories', 'Media and stories')}
+                            <Images className="h-4 w-4" aria-hidden /> {t('Πολυμέσα και ιστορίες', 'Media and stories')}
                           </button>
                           {event && (
                             <div role="none" className="px-2 py-1">
@@ -542,7 +544,7 @@ export default function GroupChatPageContent() {
 
           {tagFilter && (
             <div className="px-4 py-1.5 border-b border-border bg-surface flex items-center gap-2 text-xs shrink-0">
-              <span className="text-ink-muted">{t('Φίλτρο tag:', 'Tag filter:')}</span>
+              <span className="text-ink-muted">{t('Φίλτρο ετικέτας:', 'Tag filter:')}</span>
               <button
                 type="button"
                 onClick={() => setTagFilter(null)}
@@ -621,7 +623,7 @@ export default function GroupChatPageContent() {
                 type="button"
                 onClick={() => setShowSosConfirm(true)}
                 className={`p-2 rounded-full transition-all flex items-center justify-center shrink-0 border ${
-                  group.membersLocations?.[currentUser.id]?.sos
+                  group.membersLocations?.[currentUser?.id ?? '']?.sos
                     ? "bg-red-600 text-white border-red-700 ring-2 ring-red-500 animate-pulse"
                     : "bg-red-50 text-red-600 border-red-200 hover:bg-red-100"
                 }`}
@@ -717,10 +719,9 @@ export default function GroupChatPageContent() {
               {/* Event Summary */}
               <div className="bg-white dark:bg-surface-raised rounded-2xl shadow-soft border border-gray-100 dark:border-border overflow-hidden">
                 <div className="relative h-28 w-full group">
-                  <img
-                    referrerPolicy="no-referrer"
-                    src={event.imageUrl}
-                    alt={event.title}
+                  <EventCoverImg
+                    event={event}
+                    alt=""
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
@@ -856,7 +857,7 @@ export default function GroupChatPageContent() {
                           <div className="w-10 h-10 rounded-full bg-gray-200 dark:bg-white/15 overflow-hidden shrink-0 relative group shadow-soft border border-gray-100 dark:border-border">
                             {member.photoUrl ? (
                               <span className="flex h-full w-full items-center justify-center text-xs font-bold">
-                                <PhotoOrInitials src={member.photoUrl} name={member.name} imgClassName={`w-full h-full object-cover transition-all ${!isCloseToEvent && member.id !== currentUser.id ? "blur-sm grayscale opacity-80" : ""}`} />
+                                <PhotoOrInitials src={member.photoUrl} name={member.name} imgClassName={`w-full h-full object-cover transition-all ${!isCloseToEvent && member.id !== currentUser?.id ? "blur-sm grayscale opacity-80" : ""}`} />
                               </span>
                             ) : (
                               <div className={cn("w-full h-full flex items-center justify-center font-bold text-xs", gc.avatarPlaceholder)}>
@@ -864,7 +865,7 @@ export default function GroupChatPageContent() {
                               </div>
                             )}
                             {!isCloseToEvent &&
-                              member.id !== currentUser.id && (
+                              member.id !== currentUser?.id && (
                                 <div className="absolute inset-0 bg-black/20 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-[1px]">
                                   <ShieldCheck className="w-4 h-4 text-white mb-0.5" />
                                   <span className="text-xs font-bold text-white tracking-wide text-center px-1">
@@ -877,7 +878,7 @@ export default function GroupChatPageContent() {
                             <div className="flex items-center gap-2 mb-0.5">
                               <p className="text-sm font-bold text-ink truncate">
                                 {member.name}{" "}
-                                {member.id === currentUser.id && (
+                                {member.id === currentUser?.id && (
                                   <span className="text-gray-400 font-medium ml-1">
                                     ({t("Εσείς", "You")})
                                   </span>
@@ -1178,7 +1179,7 @@ export default function GroupChatPageContent() {
                     id: Date.now().toString(),
                     senderId: "system",
                     senderName: t("Σύστημα", "System"),
-                    text: `${currentUser.name} ${t("κράτησε το ιστορικό συνομιλίας σε αυτή τη συσκευή.", "kept chat history on this device.")}`,
+                    text: `${currentUser?.name} ${t("κράτησε το ιστορικό συνομιλίας σε αυτή τη συσκευή.", "kept chat history on this device.")}`,
                     timestamp: new Date().toISOString(),
                   },
                 ]);
@@ -1230,7 +1231,7 @@ export default function GroupChatPageContent() {
                       id: Date.now().toString(),
                       senderId: "system",
                       senderName: t("Σύστημα", "System"),
-                      text: `${currentUser.name} ${t("ενημέρωσε την κατάστασή του", "updated their ETA")}: ETA ${eta} ${t("λεπτά", "mins")}`,
+                      text: `${currentUser?.name} ${t("ενημέρωσε την κατάστασή του", "updated their ETA")}: ETA ${eta} ${t("λεπτά", "mins")}`,
                       timestamp: new Date().toISOString(),
                     },
                   ]);
@@ -1250,7 +1251,7 @@ export default function GroupChatPageContent() {
               />
               <button
                 type="submit"
-                className="px-4 py-2 min-h-9 text-xs font-bold text-white bg-brand hover:bg-brand-strong rounded-full shadow-soft transition-all duration-200 whitespace-nowrap"
+                className="px-4 py-2 min-h-9 text-xs font-bold text-brand-fg bg-brand hover:bg-brand-strong rounded-full shadow-soft transition-all duration-200 whitespace-nowrap"
               >
                 {t("Αποστολή", "Send")}
               </button>
@@ -1284,7 +1285,7 @@ export default function GroupChatPageContent() {
                       id: Date.now().toString(),
                       senderId: "system",
                       senderName: t("Σύστημα", "System"),
-                      text: `${currentUser.name} ${t("ενημέρωσε την κατάστασή του", "updated their status")}: "${status.text}"`,
+                      text: `${currentUser?.name} ${t("ενημέρωσε την κατάστασή του", "updated their status")}: "${status.text}"`,
                       timestamp: new Date().toISOString(),
                     },
                   ]);
@@ -1385,7 +1386,7 @@ export default function GroupChatPageContent() {
                           t(`${member.name} προστέθηκε`, `${member.name} added`),
                         );
                       }}
-                      className="text-xs font-semibold px-3 py-1.5 rounded-full border flex items-center gap-1 transition-all duration-200 bg-brand text-white border-brand hover:bg-brand-strong shadow-soft shrink-0"
+                      className="text-xs font-semibold px-3 py-1.5 rounded-full border flex items-center gap-1 transition-all duration-200 bg-brand text-brand-fg border-brand hover:bg-brand-strong shadow-soft shrink-0"
                     >
                       <UserPlus className="w-3 h-3" /> {t("Προσθήκη", "Add")}
                     </button>

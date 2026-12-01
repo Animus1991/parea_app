@@ -17,6 +17,7 @@ import { PersonAvatar } from '../wall/PersonAvatar';
 import { PLANS_TYPO } from '../../lib/typographyTokens';
 import type { Group } from '../../types';
 import { formatPlanWhen } from '../../lib/dateLocale';
+import { EventConditionsChip } from '../conditions/EventConditionsChip';
 import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
 import { eventStartMs, LATE_CANCEL_MS } from '../../store/outingsSlice';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
@@ -172,7 +173,7 @@ export default function PlansPageContent() {
             <CalendarClock className={cn('w-5 h-5', p.statVal)} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className={cn('text-xs font-bold tracking-wide', p.muted)}>{tu('Επόμενη εκδήλωση', 'Next up')}</p>
+            <p className={cn('text-xs font-bold tracking-wide', p.muted)}>{t('Επόμενη εκδήλωση', 'Next up')}</p>
             <p className={cn(PLANS_TYPO.nextTitle, p.head)}>{nextEvent.title}</p>
           </div>
           <span className={cn('shrink-0 text-xs font-bold px-2.5 py-1 rounded-full', p.statBg, p.statVal)}>
@@ -225,15 +226,21 @@ export default function PlansPageContent() {
               onPhotoClick={() => navigate(`/events/${event.id}`)}
               photoAriaLabel={event.title}
               top={
-                isConfirmed ? (
-                  <div className="absolute top-2 left-2 z-10 bg-brand/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
-                    {t('Επιβεβαιωμένο', 'Confirmed')}
+                <>
+                  {isConfirmed ? (
+                    <div className="absolute top-2 left-2 z-10 bg-brand/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
+                      {t('Επιβεβαιωμένο', 'Confirmed')}
+                    </div>
+                  ) : (
+                    <div className="absolute top-2 left-2 z-10 bg-amber-600/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
+                      {t('Εκκρεμής', 'Pending')}
+                    </div>
+                  )}
+                  {/* That evening's forecast; a tap opens «Πριν πας». */}
+                  <div className="absolute top-2 right-2 z-10">
+                    <EventConditionsChip event={event} tone="photo" />
                   </div>
-                ) : (
-                  <div className="absolute top-2 left-2 z-10 bg-amber-600/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
-                    {t('Εκκρεμής', 'Pending')}
-                  </div>
-                )
+                </>
               }
               overlay={
                 <>
@@ -241,7 +248,7 @@ export default function PlansPageContent() {
                     <h3 className={cn(PLANS_TYPO.cardTitle, 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]')}>
                       <Link
                         to={`/events/${event.id}`}
-                        className="tap-area-y rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        className="-my-[5px] inline-block rounded-sm py-[5px] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                       >
                         {event.title}
                       </Link>
@@ -336,7 +343,7 @@ export default function PlansPageContent() {
                   <h3 className={cn(PLANS_TYPO.cardTitle, p.head)}>
                     <Link
                       to={`/events/${event.id}`}
-                      className="tap-area-y rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="-my-[5px] inline-block rounded-sm py-[5px] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       {event.title}
                     </Link>
@@ -440,7 +447,6 @@ export default function PlansPageContent() {
                         setOpenedPlans((prev) => new Set(prev).add(event.id));
                         setFocusPlanId(event.id);
                       }}
-                      aria-expanded={false}
                       className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface"
                     >
                       <EventCoverImg event={event} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" />

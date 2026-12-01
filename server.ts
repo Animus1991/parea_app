@@ -20,6 +20,7 @@ import {
   type AuthUser,
 } from './server/auth.ts';
 import { buildCsp, cspHeaderName, cspMode } from './server/csp.ts';
+import { parseTravelQuery, routingConfigured, travelTime } from './server/travelTime.ts';
 import {
   INVITE_ID_PATTERN,
   addResponse,
@@ -295,6 +296,20 @@ async function startServer() {
       console.error('organizer calendar', err);
       res.status(500).json({ error: 'Calendar unavailable' });
     }
+  });
+
+  // «Πριν πας»: driving time with traffic when a routing provider is configured.
+  // No logging: the rounded origin is the person's whereabouts.
+  const travelLimiter = new RateLimiter(60, 60_000);
+  app.get('/api/travel-time', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!routingConfigured()) return res.status(503).json({ error: 'No routing provider' });
+    if (limited(travelLimiter, req, res)) return;
+    const q = parseTravelQuery(req.query as Record<string, unknown>);
+    if (!q) return res.status(400).json({ error: 'Invalid query' });
+    const answer = await travelTime(q);
+    if (!answer) return res.status(502).json({ error: 'Route unavailable' });
+    res.json(answer);
   });
 
   app.get('/api/events', async (_req, res) => {

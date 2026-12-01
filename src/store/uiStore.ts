@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, createJSONStorage } from 'zustand/middleware';
+import { safeStorage } from '../lib/safeStorage';
 import {
   DEFAULT_QUICK_NAV_LAYOUT,
   type QuickNavLayout,
@@ -95,7 +96,7 @@ export const useUIStore = create<UIState>()(
         let added = false;
         set((s) => {
           if (!isCustomChatHat(hat) || s.customChatHats.length >= MAX_CUSTOM_CHAT_HATS) return s;
-          if (hat.src.length > MAX_CUSTOM_HAT_DATA_URL_CHARS) return s;
+          if ((hat.src?.length ?? 0) > MAX_CUSTOM_HAT_DATA_URL_CHARS) return s;
           if (s.customChatHats.some((h) => h.id === hat.id)) return s;
           added = true;
           return {
@@ -122,6 +123,7 @@ export const useUIStore = create<UIState>()(
     }),
     {
       name: 'nakamas-ui',
+      storage: createJSONStorage(() => safeStorage),
       partialize: (s) => ({
         sideNavCollapsed: s.sideNavCollapsed,
         navCollapsed: s.navCollapsed,

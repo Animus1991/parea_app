@@ -1,5 +1,6 @@
 import { Users } from "lucide-react";
 import { create } from "zustand";
+import { safeStorage } from '../lib/safeStorage';
 import { persist, createJSONStorage } from "zustand/middleware";
 import { Event } from "../types";
 import type { User } from "../types";
@@ -55,6 +56,7 @@ import { canJoinGroup as gateJoinGroup, fitsGenderMode } from "../lib/outings";
 import { STRIKE_RELIABILITY } from "../lib/consequences";
 import type { GroupGenderMode, Strike } from "../types/outings";
 import { pendingFeedbackEvents, shouldBlockJoinForFeedback } from "../lib/feedbackDue";
+import { dailyChallengeMet, groupMessageDates, localDay } from '../lib/achievements';
 
 export interface FeedbackData {
   eventId: string;
@@ -474,10 +476,17 @@ export const useStore = create<AppState>()(
   eventsSource: 'mock',
   hydrateEventsFromApi: (apiEvents) =>
     set((state) => {
-      const apiIds = new Set(apiEvents.map((e) => e.id));
+      // Demo ids follow this device's rolling schedule, as at start-up, so the
+      // same event never shows one date on Plans and another on its own page.
+      const live = withFreshMiniOutingDates(
+        coerceAuthoredSeasonToLive(withFreshCatalogDates(apiEvents)),
+        new Date(),
+        lockedMiniOutingFixtureIds(state.groups, seedGroups()),
+      );
+      const apiIds = new Set(live.map((e) => e.id));
       const extras = state.events.filter((e) => !apiIds.has(e.id));
       return {
-        events: extras.length ? [...apiEvents, ...extras] : apiEvents,
+        events: extras.length ? [...live, ...extras] : live,
         eventsSource: extras.length ? 'mixed' : 'api',
         eventsLoading: false,
       };
@@ -800,7 +809,7 @@ export const useStore = create<AppState>()(
         start > Date.now() &&
         start - Date.now() < LATE_CANCEL_MS;
       let strikes = state.strikes;
-      let people = { users: state.users, currentUser: state.currentUser };
+      let people: { users: User[]; currentUser: User | null } = { users: state.users, currentUser: state.currentUser };
       const notifications = [...state.notifications];
       const note = (
         messageGr: string,
@@ -1369,8 +1378,10 @@ export const useStore = create<AppState>()(
 
   dailyChallengeClaimedOn: null,
   claimDailyChallenge: (amount) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     if (get().dailyChallengeClaimedOn === today) return false;
+    const { messages, conversations } = useChatStore.getState();
+    if (!dailyChallengeMet(groupMessageDates(messages, conversations, get().currentUser?.id))) return false;
     set({ dailyChallengeClaimedOn: today });
     get().awardXp(amount, 'Ημερήσια πρόκληση', 'Daily challenge');
     return true;
@@ -2307,7 +2318,7 @@ export const useStore = create<AppState>()(
         }
         return p as never;
       },
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeStorage),
       partialize: (state) => ({
         savedEvents: state.savedEvents,
         theme: state.theme,

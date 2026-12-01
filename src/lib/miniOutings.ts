@@ -18,6 +18,17 @@ export const MINI_OUTING_FIXTURE_OFFSETS: Record<string, { days: number; time: s
   mo4: { days: 1, time: '17:00' },
 };
 
+/**
+ * «Nakamas Nights» keep their place relative to today too. With fixed dates
+ * (27 Nov, 4 Dec, 12 Dec) the first night had already passed by December and
+ * the demo, and its tests, kept treating it as due for feedback.
+ */
+export const NAKAMAS_NIGHT_FIXTURE_OFFSETS: Record<string, { days: number; time: string }> = {
+  nn1: { days: 7, time: '20:30' },
+  nn2: { days: 14, time: '19:30' },
+  nn3: { days: 22, time: '18:00' },
+};
+
 export type MiniOutingWhen = 'soon' | 'today' | 'week';
 export type MiniOutingRadiusKm = 5 | 10 | 50;
 
@@ -124,7 +135,7 @@ export function withFreshMiniOutingDates<T extends { id: string; date: string; t
 ): T[] {
   return events.map((event) => {
     if (lockedEventIds.has(event.id)) return event;
-    const spec = MINI_OUTING_FIXTURE_OFFSETS[event.id];
+    const spec = MINI_OUTING_FIXTURE_OFFSETS[event.id] ?? NAKAMAS_NIGHT_FIXTURE_OFFSETS[event.id];
     if (!spec) return event;
     const date = dayFromNow(spec.days, now);
     if (event.date === date && event.time === spec.time) return event;

@@ -1,4 +1,4 @@
-import React, { useState, memo, useRef, useEffect } from "react";
+import React, { useState, memo, useRef, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { Card } from "../common/Card";
@@ -46,15 +46,11 @@ import { GroupProgressBar } from "./GroupProgressBar";
 import { cardImageDepthFlags, type EventCardImageDepth } from "../../lib/discoverCardImagePreview";
 import { toast } from "sonner";
 import { useOverlayBehavior } from "../../hooks/useOverlayBehavior";
-import { TileLayer, Marker } from "react-leaflet";
-import { LeafletMapHost, LeafletMapReady } from "../common/LeafletMapHost";
 import { AppSelect } from "../common/AppSelect";
-import "leaflet/dist/leaflet.css";
 import { useCategoryLabel } from '../../hooks/useCategoryLabel';
-import { applyBundledLeafletPins } from '../../lib/leafletDefaultIcon';
 import { PhotoOrInitials } from '../common/PhotoOrInitials';
 
-applyBundledLeafletPins();
+const EventCardMiniMap = lazy(() => import('./EventCardMiniMap'));
 
 interface EventCardProps {
   event: Event;
@@ -65,58 +61,6 @@ interface EventCardProps {
    * `title` / `facts` / `organizer` / `roomy` overlay those rows on the image.
    */
   imageDepth?: EventCardImageDepth;
-}
-
-/** Mount Leaflet only when the mini-map enters the viewport (avoids N× Strict Mode races). */
-function EventCardMiniMap({ lat, lng, isDark, className }: { lat: number; lng: number; isDark: boolean; className?: string }) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [inView, setInView] = useState(false);
-
-  useEffect(() => {
-    const el = hostRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setInView(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '120px', threshold: 0.01 },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  return (
-    <div
-      ref={hostRef}
-      className={cn(
-        'h-24 w-full rounded-lg overflow-hidden border mt-1 relative z-0 pointer-events-none',
-        isDark ? 'border-gray-700/40' : 'border-gray-200',
-        className,
-      )}
-      {...stopBubbling}
-    >
-      {inView ? (
-        <LeafletMapHost
-          center={[lat, lng]}
-          zoom={14}
-          zoomControl={false}
-          attributionControl={false}
-          style={{ height: '100%', width: '100%' }}
-          placeholder={<div className="h-full w-full bg-gray-100 dark:bg-gray-800" aria-hidden />}
-        >
-          <LeafletMapReady>
-            <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-            <Marker position={[lat, lng]} />
-          </LeafletMapReady>
-        </LeafletMapHost>
-      ) : (
-        <div className="h-full w-full bg-gray-100 dark:bg-gray-800" aria-hidden />
-      )}
-    </div>
-  );
 }
 
 function CardFact({
@@ -368,7 +312,7 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
         detail={event.time}
         align="start"
         wellClass={onPhoto ? photoWell : factWell}
-        labelClass={cn(EVENT_CARD_TYPO.meta, "font-bold capitalize", onPhoto ? "text-white" : headColor)}
+        labelClass={cn(EVENT_CARD_TYPO.meta, "font-medium capitalize", onPhoto ? "text-white" : headColor)}
         detailClass={cn(EVENT_CARD_TYPO.progressSub, onPhoto ? "text-white/80" : mutedColor)}
       />
       <CardFact
@@ -377,7 +321,7 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
         detail={locationDetail}
         align="center"
         wellClass={onPhoto ? photoWell : factWell}
-        labelClass={cn(EVENT_CARD_TYPO.meta, "font-bold", onPhoto ? "text-white" : headColor)}
+        labelClass={cn(EVENT_CARD_TYPO.meta, "font-medium", onPhoto ? "text-white" : headColor)}
         detailClass={cn(EVENT_CARD_TYPO.progressSub, onPhoto ? "text-white/80" : mutedColor)}
       />
       <CardFact
@@ -385,7 +329,7 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
         label={`${groupProgress.spotsLeft} ${t("θέσεις", "spots")}`}
         align="end"
         wellClass={onPhoto ? photoWell : factWell}
-        labelClass={cn(EVENT_CARD_TYPO.meta, "font-bold tabular-nums", onPhoto ? "text-white" : headColor)}
+        labelClass={cn(EVENT_CARD_TYPO.meta, "font-medium tabular-nums", onPhoto ? "text-white" : headColor)}
         detailClass={cn(EVENT_CARD_TYPO.progressSub, onPhoto ? "text-white/80" : mutedColor)}
       />
     </div>
@@ -479,8 +423,8 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
             onError={() => setImgError(true)}
           />
         ) : (
-          <div className={cn("bg-gradient-to-br from-cyan-100 to-purple-50 flex items-center justify-center p-4 text-center", coverTitle ? "absolute inset-0" : "w-full h-full")}>
-            <span className="text-cyan-600 font-bold card-heading capitalize tracking-tight">
+          <div className={cn("bg-gradient-to-br from-cyan-100 to-purple-50 flex items-center justify-center px-4 pt-14 pb-6 text-center", coverTitle ? "absolute inset-0" : "w-full h-full")}>
+            <span className="text-cyan-600 font-bold card-heading tracking-tight">
               {categoryLabel(event.category)}
             </span>
           </div>
@@ -624,7 +568,7 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
                           e.stopPropagation();
                           navigate(`/chat/${userGroup.id}`);
                         }}
-                        aria-label={t('Μετάβαση στο Group Chat', 'View Group Chat')}
+                        aria-label={t('Μετάβαση στη συνομιλία ομάδας', 'View Group Chat')}
                         title={t('Ομαδική συνομιλία', 'Group chat')}
                         className="flex h-9 w-9 items-center justify-center rounded-full border border-white/30 text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                       >
@@ -794,7 +738,7 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
                     e.stopPropagation();
                     navigate(`/chat/${userGroup.id}`);
                   }}
-                  aria-label={t('Μετάβαση στο Group Chat', 'View Group Chat')}
+                  aria-label={t('Μετάβαση στη συνομιλία ομάδας', 'View Group Chat')}
                   title={t('Ομαδική συνομιλία', 'Group chat')}
                   className={cn("flex h-9 w-9 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent", accentBg, accentText, isDark ? "border-white/10" : "border-transparent")}
                 >
@@ -899,7 +843,9 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
               </p>
             </div>
             {event.lat && event.lng ? (
-              <EventCardMiniMap lat={event.lat} lng={event.lng} isDark={isDark} className="h-40 rounded-xl" />
+              <Suspense fallback={<div className="h-40 w-full rounded-xl bg-gray-100 dark:bg-gray-800" aria-hidden />}>
+                <EventCardMiniMap lat={event.lat} lng={event.lng} isDark={isDark} className="h-40 rounded-xl" />
+              </Suspense>
             ) : (
               <div className={cn("h-24 w-full rounded-xl border flex items-center justify-center", isDark ? "border-gray-700/40 bg-gray-800/30" : "border-gray-200 bg-gray-50")}>
                 <span className={cn("text-xs font-bold flex items-center gap-1", mutedColor)}>
@@ -1208,7 +1154,7 @@ export const EventCard = memo(function EventCard({ event, emphasis = 'join', ima
                           {option === "all" && (
                             <span className={cn(EVENT_CARD_TYPO.locationHint, "text-amber-600")}>
                               {t(
-                                "Όλοι σε αυτό το chat βλέπουν την τοποθεσία σου",
+                                "Όλοι σε αυτή τη συνομιλία βλέπουν την τοποθεσία σου",
                                 "Everyone in this chat will see your location",
                               )}
                             </span>
