@@ -18,7 +18,8 @@ export function PhotoOrInitials({
   fallback?: ReactNode;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  if (!src || failedSrc === src) return <>{fallback ?? name.substring(0, 2)}</>;
+  // Hidden from screen readers like the photo (alt=""): they hear the name once, not «Al Alex».
+  if (!src || failedSrc === src) return <span aria-hidden="true">{fallback ?? name.substring(0, 2)}</span>;
   return (
     <img
       src={src}
