@@ -727,7 +727,7 @@ export const useStore = create<AppState>()(
       if (!gate.ok) return state;
       let groups = state.groups.map((g) =>
         g.id === groupId && !g.members.includes(userId)
-          ? { ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) }
+          ? withDateAcceptance({ ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) })
           : g,
       );
       groups = applyGroupDiscount(groups, state.events, groupId);
@@ -941,7 +941,9 @@ export const useStore = create<AppState>()(
       // Never grow a cancelled group (tip confirmation rule + roster integrity).
       if (!target || target.status === 'cancelled' || target.members.includes(userId)) return state;
       let groups = state.groups.map((g) =>
-        g.id === groupId ? { ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) } : g,
+        g.id === groupId
+          ? withDateAcceptance({ ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) })
+          : g,
       );
       groups = applyGroupDiscount(groups, state.events, groupId);
       const after = groups.find((g) => g.id === groupId);

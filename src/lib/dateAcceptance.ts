@@ -21,6 +21,12 @@ export function groupsAfterReschedule<G extends DateRoundGroup>(groups: G[], eve
   });
 }
 
+/** Drop a leaver’s vote so they must accept again if they rejoin. */
+export function withoutMemberVote<T extends { dateAcceptedBy?: string[] }>(group: T, userId: string): T {
+  if (!group.dateAcceptedBy) return group;
+  return { ...group, dateAcceptedBy: group.dateAcceptedBy.filter((id) => id !== userId) };
+}
+
 /** After a date move: confirm only when everyone accepted — and forming groups still have to fill. */
 export function withDateAcceptance<
   T extends {

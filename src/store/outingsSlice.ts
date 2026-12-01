@@ -35,6 +35,7 @@ import { MINI_OUTING_COVERS } from '../lib/eventCover';
 import { placeForArea } from '../lib/miniOutings';
 import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOutings';
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
+import { withoutMemberVote } from '../lib/dateAcceptance';
 
 /** Check-in opens 2 h before the start and closes 6 h after it (demo mode: always open). */
 export const CHECKIN_OPENS_BEFORE_MS = 2 * 3_600_000;
@@ -884,7 +885,8 @@ export function handOverSeat(
 ): { group: Group; toUserId: string | null; newHostId: string | null } {
   const wasFull = group.members.length >= group.targetSize;
   const members = group.members.filter((m) => m !== leaverId);
-  const base: Group = { ...group, members, waitlist: (group.waitlist ?? []).filter((id) => id !== leaverId) };
+  const dropped = withoutMemberVote(group, leaverId);
+  const base: Group = { ...dropped, members, waitlist: (group.waitlist ?? []).filter((id) => id !== leaverId) };
   /** Keep door/check-in/tickets usable — never leave a zombie hostId after the host leaves. */
   const withHost = (g: Group, prefer?: string | null): { group: Group; newHostId: string | null } => {
     if (g.hostId !== leaverId) return { group: g, newHostId: null };

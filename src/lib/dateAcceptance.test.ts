@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupsAfterReschedule, reopenGroupsForMovedEvents, withDateAcceptance } from './dateAcceptance';
+import { groupsAfterReschedule, reopenGroupsForMovedEvents, withDateAcceptance, withoutMemberVote } from './dateAcceptance';
 
 describe('date acceptance', () => {
   it('confirms when every remaining member has accepted', () => {
@@ -56,6 +56,10 @@ describe('date acceptance', () => {
       { eventId: 'e1', status: 'pending', dateAcceptedBy: [] },
       { eventId: 'e1', status: 'pending', dateAcceptedBy: [], dateReconfirm: true },
     ]);
+  });
+
+  it('drops a leaver’s vote so they can accept again', () => {
+    expect(withoutMemberVote({ dateAcceptedBy: ['ana', 'ben'] }, 'ben')).toEqual({ dateAcceptedBy: ['ana'] });
   });
 
   it('leaves groups alone when the override date did not change', () => {
