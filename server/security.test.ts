@@ -75,6 +75,11 @@ describe('event writes', () => {
     expect(sanitizeEventInput({ title: 'x' }, false).errors).toContain('category is required');
     expect(sanitizeEventInput({ price: -5 }, true).ok).toBe(false);
     expect(sanitizeEventInput({ status: 'cancelled' }, true)).toMatchObject({ ok: true, value: { status: 'cancelled' } });
+    expect(sanitizeEventInput({ scheduleOverride: true, date: '2026-12-07', time: '19:00' }, true)).toMatchObject({
+      ok: true,
+      value: { scheduleOverride: true, date: '2026-12-07', time: '19:00' },
+    });
+    expect(sanitizeEventInput({ scheduleOverride: 'yes' }, true).ok).toBe(false);
     expect(sanitizeEventInput([], true).ok).toBe(false);
   });
   it('keeps only https links', () => {

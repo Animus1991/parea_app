@@ -204,6 +204,11 @@ describe.skipIf(!emulator)('firestore.rules', () => {
       await assertFails(updateDoc(asBob, poll([], ['bob'])));
       await assertFails(updateDoc(asBob, poll(['dave'], ['bob', 'carol'])));
       await assertFails(updateDoc(asBob, poll(['dave'], ['bob'], 'never')));
+      // duplicates and voting on two options do not count as a single vote.
+      await assertFails(updateDoc(asBob, poll(['dave'], ['bob', 'bob'])));
+      await assertFails(updateDoc(asBob, poll(['dave', 'bob'], ['bob'])));
+      // the author cannot rewrite someone else's votes through a poll edit.
+      await assertFails(updateDoc(doc(as('alice'), 'wallPosts/poll'), poll(['alice'], [])));
       // a new poll starts with no votes.
       await assertFails(
         setDoc(doc(as('alice'), 'wallPosts/newPoll'), {

@@ -77,14 +77,8 @@ export function ChatHatSettingsPanel() {
       role="region"
       aria-label={t('Επιλογή καπέλου συνομιλιών', 'Chat hat picker')}
     >
-      <p className={cn('text-sm font-bold', a.head)}>
+      <p className={cn('text-sm font-bold mb-4', a.head)}>
         {t('Εικονίδιο συνομιλιών', 'Chat icon')}
-      </p>
-      <p className={cn('text-xs mt-1 mb-4 leading-relaxed', a.sub)}>
-        {t(
-          'Διάλεξε ή ανέβασε δική σου εικόνα. Σύρε το καπέλο όπου θες· ένα πάτημα ανοίγει τις συνομιλίες.',
-          'Choose or upload your own picture. Drag the hat anywhere; a tap opens chats.',
-        )}
       </p>
       <div className="flex flex-col items-center gap-2 mb-4">
         {current && <ChatHatThumb hat={current} />}

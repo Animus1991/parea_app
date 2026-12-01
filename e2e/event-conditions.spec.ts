@@ -75,7 +75,7 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     for (const url of travelUrls) expect(url).toContain('from=37.976,23.735');
   });
 
-  test('a cancelled plan offers new dates and puts them to the group as a poll', async ({ page }) => {
+  test('a cancelled plan offers new dates and puts them to the group as a proposal', async ({ page }) => {
     await mockOpenMeteo(page);
     await enterDemoGuest(page);
     await page.goto('/plans');
@@ -105,7 +105,7 @@ test.describe('Before you go: weather, the trip, who is going', () => {
     await weekends.click();
     await expect(weekends).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
     await panel.getByRole('button', { name: 'Πρότεινέ τες στην παρέα' }).click();
-    await expect(page.getByText('Η ψηφοφορία μπήκε στη συνομιλία της παρέας')).toBeVisible();
+    await expect(page.getByText('Η πρόταση μπήκε στη συνομιλία της παρέας')).toBeVisible();
   });
 
   test('the organizer moves a cancelled event to a suggested date and the groups confirm again', async ({ page }) => {

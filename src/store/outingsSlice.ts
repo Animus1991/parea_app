@@ -41,6 +41,7 @@ import { cancelVenueHold, createVenueHold, readHoldAsHost } from '../services/ti
 import { countAction } from '../lib/loyaltyMetrics';
 import { matchKey, mutualAmong, type SeeAgainMatch } from '../lib/seeAgainCore';
 import { decodeReplyFragment, inviteShareUrl, newReplyToken, type InviteCard, type InviteReply } from '../lib/inviteCard';
+import { withoutMemberVote } from '../lib/dateAcceptance';
 
 /** Check-in opens 2 h before the start and closes 6 h after it (demo mode: always open). */
 export const CHECKIN_OPENS_BEFORE_MS = 2 * 3_600_000;
@@ -1078,7 +1079,8 @@ export function handOverSeat(
 ): { group: Group; toUserId: string | null; newHostId: string | null } {
   const wasFull = group.members.length >= group.targetSize;
   const members = group.members.filter((m) => m !== leaverId);
-  const base: Group = { ...group, members, waitlist: (group.waitlist ?? []).filter((id) => id !== leaverId) };
+  const dropped = withoutMemberVote(group, leaverId);
+  const base: Group = { ...dropped, members, waitlist: (group.waitlist ?? []).filter((id) => id !== leaverId) };
   /** Keep door/check-in/tickets usable — never leave a zombie hostId after the host leaves. */
   const withHost = (g: Group, prefer?: string | null): { group: Group; newHostId: string | null } => {
     if (g.hostId !== leaverId) return { group: g, newHostId: null };

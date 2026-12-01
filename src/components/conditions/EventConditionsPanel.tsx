@@ -6,7 +6,7 @@ import { useChatStore } from '../../store/chatStore';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { countNoun } from '../../lib/plural';
-import { formatPlanWhen } from '../../lib/dateLocale';
+import { formatPlanWhenDay } from '../../lib/dateLocale';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { parseDurationHours } from '../../lib/miniOutings';
@@ -17,6 +17,7 @@ import { eventSetting, SETTING_LABEL } from '../../lib/conditions/setting';
 import { leaveBy, trafficLevel, TRAFFIC_LABEL } from '../../lib/conditions/traffic';
 import { dayOf, daysUntilForecast, forecastAt, hourKey, weatherKind, WEATHER_LABEL, worstHourBetween } from '../../lib/conditions/weather';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
+import { canOpenConversation } from '../../lib/chatPermissions';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -27,6 +28,7 @@ const LEVEL_DOT: Record<ConditionLevel, string> = {
 };
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const slotWhen = (start: Date, language: string) => `${formatPlanWhenDay(start, language)} · ${hm(start)}`;
 
 function Row({ icon, children, className }: { icon: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
@@ -52,6 +54,9 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
   const availabilityHere = useStore((s) => s.eventAvailability[event.id]);
   const setEventAvailability = useStore((s) => s.setEventAvailability);
   const rescheduleEvent = useStore((s) => s.rescheduleEvent);
+  const acceptRescheduledDate = useStore((s) => s.acceptRescheduledDate);
+  const companyJoinRequests = useStore((s) => s.companyJoinRequests);
+  const blockedUserIds = useStore((s) => s.blockedUserIds);
   const ensureConversation = useChatStore((s) => s.ensureEventGroupConversation);
   const sendRichMessage = useChatStore((s) => s.sendRichMessage);
 
@@ -123,23 +128,35 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
       title: event.title,
       participantUserIds: myGroup.members,
     });
+    const conv = useChatStore.getState().conversations.find((c) => c.id === conversationId);
+    if (!conv) return;
+    const perm = canOpenConversation(me, conv, { groups, companyJoinRequests, blockedUserIds });
+    if (!perm.canSend) {
+      toast.error(
+        perm.reasonIfLocked
+          ? t(perm.reasonIfLocked.el, perm.reasonIfLocked.en)
+          : t('Η συνομιλία είναι κλειδωμένη', 'Conversation is locked'),
+      );
+      return;
+    }
     const question = t(`Νέα ημερομηνία για «${event.title}»;`, `New date for “${event.title}”?`);
+    const dates = alternatives.map((s, i) => `${i + 1}. ${slotWhen(s.start, language)}`).join('\n');
     sendRichMessage({
       conversationId,
       senderId: me.id,
-      body: question,
+      body: `${question}\n${dates}`,
       type: 'poll',
       poll: {
         id: `poll_${Date.now()}`,
         question,
         options: alternatives.map((s, i) => ({
           id: `opt_${i}`,
-          label: formatPlanWhen(hourKey(s.start).slice(0, 10), hm(s.start), language),
+          label: slotWhen(s.start, language),
           voterIds: [],
         })),
       },
     });
-    toast.success(t('Η ψηφοφορία μπήκε στη συνομιλία της παρέας', 'The poll is in your group chat'));
+    toast.success(t('Η πρόταση μπήκε στη συνομιλία της παρέας', 'The proposal is in your group chat'));
   };
 
   const kind = hour ? weatherKind(hour.code) : null;
@@ -240,7 +257,10 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
               <p className="mt-1 text-xs font-medium text-ink-muted">
                 {location.status === 'denied'
                   ? t('Δεν δόθηκε άδεια τοποθεσίας. Μπορείς να την αλλάξεις από τον browser.', 'Location was not allowed. You can change it in your browser.')
-                  : t('Με την άδειά σου. Μένει σε αυτή τη συσκευή.', 'With your permission. It stays on this device.')}
+                  : t(
+                      'Με την άδειά σου. Στέλνουμε μια στρογγυλεμένη θέση για την εκτίμηση διαδρομής.',
+                      'With your permission. We send a rounded position for the travel estimate.',
+                    )}
               </p>
             </>
           )}
@@ -275,6 +295,22 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
         </Row>
       </ul>
 
+      {!cancelled && myGroup?.status === 'pending' && myGroup.dateAcceptedBy && me && (
+        myGroup.dateAcceptedBy.includes(me.id) ? (
+          <p className="text-xs font-medium text-ink-muted">
+            {t('Περιμένουμε τους υπόλοιπους για τη νέα ημερομηνία', 'Waiting for the others on the new date')}
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => acceptRescheduledDate(myGroup.id)}
+            className="tap-area inline-flex min-h-8 items-center rounded-full bg-accent px-3 text-xs font-bold text-accent-fg hover:bg-accent-strong"
+          >
+            {t('Ναι, μπορώ αυτή την ημερομηνία', 'Yes, I can make this date')}
+          </button>
+        )
+      )}
+
       {!cancelled && advice && advice.tips.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-label={t('Συμβουλές', 'Tips')}>
           {advice.tips.map((tip) => (
@@ -296,7 +332,7 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
             {alternatives.map((s) => (
               <li key={s.start.toISOString()} className="flex flex-wrap items-center gap-x-2 text-sm">
                 <span className="min-w-0 flex-1">
-                  <span className="font-bold text-ink">{formatPlanWhen(hourKey(s.start).slice(0, 10), hm(s.start), language)}</span>
+                  <span className="font-bold text-ink">{slotWhen(s.start, language)}</span>
                   {s.reasons.length > 0 && (
                     <span className="text-xs font-medium text-ink-muted"> · {s.reasons.map((r) => t(r.el, r.en)).join(' · ')}</span>
                   )}

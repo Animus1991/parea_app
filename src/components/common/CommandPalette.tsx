@@ -39,6 +39,10 @@ import { useChatStore } from '../../store/chatStore';
 import { profilePathFor } from '../../lib/profileLinks';
 import { useOverlayBehavior } from '../../hooks/useOverlayBehavior';
 import { isOrganizerUser, isPlatformAdmin } from '../../lib/roles';
+import { canOpenConversation } from '../../lib/chatPermissions';
+import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import type { ConversationType } from '../../types/chat';
 
 type PaletteMode = 'mixed' | 'pages' | 'actions';
 
@@ -48,6 +52,9 @@ interface CommandItem {
   labelEn: string;
   icon: React.ElementType;
   path?: string;
+  conversationId?: string;
+  conversationType?: ConversationType;
+  groupId?: string;
   /** Free-text prompt for Nakamas AI (action mode). */
   promptEl?: string;
   promptEn?: string;
@@ -74,6 +81,11 @@ export function CommandPalette() {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
   const currentUser = useStore((s) => s.currentUser);
+  const groups = useStore((s) => s.groups);
+  const companyJoinRequests = useStore((s) => s.companyJoinRequests);
+  const blockedUserIds = useStore((s) => s.blockedUserIds);
+  const openConversation = useFittedOpenConversation();
+  const isDesktop = useMediaQuery('(min-width: 768px)');
   const closePalette = useCallback(() => {
     setOpen(false);
     setQuery('');
@@ -85,7 +97,7 @@ export function CommandPalette() {
   const { mode, q } = detectMode(query);
 
   const events = useStore((s) => s.events);
-  const users = useStore((s) => s.users);
+  const people = useStore((s) => s.users);
   const conversations = useChatStore((s) => s.conversations);
 
   /** Unified data search: events, people and conversations beside pages. */
@@ -104,7 +116,7 @@ export function CommandPalette() {
         kind: 'page',
       });
     }
-    for (const u of users.slice(0, 30)) {
+    for (const u of people.slice(0, 30)) {
       items.push({
         id: `user-${u.id}`,
         labelEl: u.name,
@@ -116,20 +128,26 @@ export function CommandPalette() {
         kind: 'page',
       });
     }
-    for (const c of conversations.slice(0, 30)) {
+    const readableChats = conversations.filter((c) =>
+      canOpenConversation(currentUser, c, { groups, companyJoinRequests, blockedUserIds }).canRead,
+    );
+    for (const c of readableChats.slice(0, 30)) {
       items.push({
         id: `conv-${c.id}`,
         labelEl: c.title,
         labelEn: c.title,
         icon: MessageSquare,
-        path: `/chat/${c.groupId}`,
+        conversationId: c.id,
+        conversationType: c.type,
+        groupId: c.groupId,
+        path: c.groupId ? `/chat/${c.groupId}` : undefined,
         sectionEl: 'Συνομιλίες',
         sectionEn: 'Conversations',
         kind: 'page',
       });
     }
     return items;
-  }, [events, users, conversations]);
+  }, [events, people, conversations, currentUser, groups, companyJoinRequests, blockedUserIds]);
 
   const pageItems: CommandItem[] = useMemo(
     () =>
@@ -309,11 +327,30 @@ export function CommandPalette() {
       if (item.path === '#ai') openCopilot();
       else if (item.kind === 'action' && (item.promptEl || item.promptEn)) {
         openCopilot(language === 'el' ? item.promptEl : item.promptEn);
+      } else if (item.conversationId) {
+        const conv = conversations.find((c) => c.id === item.conversationId);
+        const perm = conv
+          ? canOpenConversation(currentUser, conv, {
+              groups,
+              companyJoinRequests,
+              blockedUserIds,
+            })
+          : null;
+        if (conv && perm?.canRead) {
+          const liveGroup = Boolean(conv.groupId && groups.some((g) => g.id === conv.groupId));
+          const frozen =
+            conv.status === 'frozen' || conv.status === 'reported' || conv.status === 'expired';
+          if (conv.type === 'event_group' && conv.groupId && !isDesktop && liveGroup && !frozen) {
+            navigate(`/chat/${conv.groupId}`);
+          } else {
+            openConversation(item.conversationId);
+          }
+        }
       } else if (item.path) navigate(item.path);
       setOpen(false);
       setQuery('');
     },
-    [navigate, language],
+    [navigate, language, openConversation, isDesktop, conversations, groups, currentUser, companyJoinRequests, blockedUserIds],
   );
 
   /** Free-text that is not a page → Ask AI (mixed mode). */

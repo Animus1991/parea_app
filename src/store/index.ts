@@ -8,10 +8,11 @@ import { mockEvents } from "../data/mockEvents";
 import { mockGroups } from "../data/mockGroups";
 import { mockCalendarPlanEvents, mockCalendarPlanGroups } from "../data/mockCalendarPlan";
 import { coerceAuthoredSeasonToLive } from "../lib/demoCatalogDates";
-import { withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
+import { preserveScheduleOverrides, withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
+import { groupsAfterReschedule, reopenGroupsForMovedEvents, withDateAcceptance } from "../lib/dateAcceptance";
 import { eventCoverUrl } from "../lib/eventCover";
 import { isLiveCatalogEvent } from "../lib/eventDisplay";
-import { lockedMiniOutingFixtureIds, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
+import { lockedMiniOutingFixtureIds, preserveLockedFixtureDates, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
 import { applyDefaultCardImageDepthIfUnset } from "../lib/discoverCardImagePreview";
 import { mockUsers, currentUser } from "../data/mockUsers";
 import { mockNotifications } from "../data/mockNotifications";
@@ -238,6 +239,7 @@ interface AppState extends OutingsSlice {
   cancelEvent: (eventId: string) => void;
   /** Organizer moves a cancelled or rained-off event to a new slot; its groups are asked to confirm again. */
   rescheduleEvent: (eventId: string, date: string, time: string) => void;
+  acceptRescheduledDate: (groupId: string) => void;
   /** When each person says they could make a new date for this event (weekends, weekday evenings, weekday mornings). */
   eventAvailability: Record<string, Record<string, string[]>>;
   setEventAvailability: (eventId: string, userId: string, slots: string[]) => void;
@@ -446,7 +448,7 @@ function applyGroupDiscount(
     if (g.id !== groupId) return g;
     const event = events.find((e) => e.id === g.eventId);
     const unlock = Boolean(event && shouldUnlockGroupDiscount(g, event));
-    const fill = g.status === 'pending' && g.members.length >= g.targetSize;
+    const fill = g.status === 'pending' && !g.dateAcceptedBy && g.members.length >= g.targetSize;
     if (!unlock && !fill) return g;
     const next = { ...g, ...(unlock ? { discountUnlocked: true } : {}), ...(fill ? { status: 'confirmed' as const } : {}) };
     // Φ27 — the unlocked discount comes with a code the whole group sees.
@@ -483,15 +485,25 @@ export const useStore = create<AppState>()(
     set((state) => {
       // Demo ids follow this device's rolling schedule, as at start-up, so the
       // same event never shows one date on Plans and another on its own page.
-      const live = withFreshMiniOutingDates(
-        coerceAuthoredSeasonToLive(withFreshCatalogDates(apiEvents)),
-        new Date(),
-        lockedMiniOutingFixtureIds(state.groups, seedGroups()),
+      // Booked fixtures keep the date the person joined, not a later seed.
+      const locked = lockedMiniOutingFixtureIds(state.groups, seedGroups());
+      const live = preserveScheduleOverrides(
+        preserveLockedFixtureDates(
+          withFreshMiniOutingDates(
+            coerceAuthoredSeasonToLive(withFreshCatalogDates(apiEvents)),
+            new Date(),
+            locked,
+          ),
+          state.events,
+          locked,
+        ),
+        state.events,
       );
       const apiIds = new Set(live.map((e) => e.id));
       const extras = state.events.filter((e) => !apiIds.has(e.id));
       return {
         events: extras.length ? [...live, ...extras] : live,
+        groups: reopenGroupsForMovedEvents(state.groups, state.events, live),
         eventsSource: extras.length ? 'mixed' : 'api',
         eventsLoading: false,
       };
@@ -715,7 +727,7 @@ export const useStore = create<AppState>()(
       if (!gate.ok) return state;
       let groups = state.groups.map((g) =>
         g.id === groupId && !g.members.includes(userId)
-          ? { ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) }
+          ? withDateAcceptance({ ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) })
           : g,
       );
       groups = applyGroupDiscount(groups, state.events, groupId);
@@ -801,7 +813,7 @@ export const useStore = create<AppState>()(
           blockedUserIds: state.blockedUserIds,
           price: event?.isPaid ? event.price : 0,
         });
-        nextGroup = handed.group;
+        nextGroup = withDateAcceptance(handed.group);
         toUserId = handed.toUserId;
         newHostId = handed.newHostId;
       }
@@ -929,7 +941,9 @@ export const useStore = create<AppState>()(
       // Never grow a cancelled group (tip confirmation rule + roster integrity).
       if (!target || target.status === 'cancelled' || target.members.includes(userId)) return state;
       let groups = state.groups.map((g) =>
-        g.id === groupId ? { ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) } : g,
+        g.id === groupId
+          ? withDateAcceptance({ ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) })
+          : g,
       );
       groups = applyGroupDiscount(groups, state.events, groupId);
       const after = groups.find((g) => g.id === groupId);
@@ -1127,12 +1141,14 @@ export const useStore = create<AppState>()(
     if (!event) return;
     const memberIds = Array.from(new Set(get().groups.filter((g) => g.eventId === eventId).flatMap((g) => g.members)));
     set((state) => ({
-      events: state.events.map((e) => (e.id === eventId ? { ...e, date, time, status: 'active' as const } : e)),
+      events: state.events.map((e) =>
+        e.id === eventId ? { ...e, date, time, status: 'active' as const, scheduleOverride: true } : e,
+      ),
       // Everyone confirms the new date again; nobody is silently moved.
-      groups: state.groups.map((g) => (g.eventId === eventId && g.status === 'cancelled' ? { ...g, status: 'pending' as const } : g)),
+      groups: groupsAfterReschedule(state.groups, eventId),
       eventsSource: 'mixed',
     }));
-    void updateEventOnApi(eventId, { date, time, status: 'active' }).catch(() => undefined);
+    void updateEventOnApi(eventId, { date, time, status: 'active', scheduleOverride: true }).catch(() => undefined);
     const stamp = Date.now();
     memberIds.forEach((uid, i) =>
       get().addNotification({
@@ -1147,6 +1163,19 @@ export const useStore = create<AppState>()(
         forUserId: uid,
       }),
     );
+  },
+
+  acceptRescheduledDate: (groupId) => {
+    const uid = get().currentUser?.id;
+    if (!uid) return;
+    set((state) => ({
+      groups: state.groups.map((g) => {
+        if (g.id !== groupId || g.status !== 'pending' || !g.dateAcceptedBy || !g.members.includes(uid)) return g;
+        const event = state.events.find((e) => e.id === g.eventId);
+        if (!event || event.status === 'cancelled' || event.status === 'archived') return g;
+        return withDateAcceptance({ ...g, dateAcceptedBy: [...new Set([...g.dateAcceptedBy, uid])] });
+      }),
+    }));
   },
 
   eventAvailability: {},
@@ -2437,17 +2466,22 @@ export const useStore = create<AppState>()(
         };
 
         const groups = mergeById(current.groups, p.groups);
-        const events = withFreshMiniOutingDates(
-          coerceAuthoredSeasonToLive(
-            withFreshCatalogDates(
-              mergeById(current.events, p.events).map((e) => {
-                const cover = eventCoverUrl(e);
-                return e.imageUrl === cover ? e : { ...e, imageUrl: cover };
-              }),
+        const mergedEvents = mergeById(current.events, p.events).map((e) => {
+          const cover = eventCoverUrl(e);
+          return e.imageUrl === cover ? e : { ...e, imageUrl: cover };
+        });
+        const locked = lockedMiniOutingFixtureIds(groups, current.groups);
+        const events = preserveScheduleOverrides(
+          preserveLockedFixtureDates(
+            withFreshMiniOutingDates(
+              coerceAuthoredSeasonToLive(withFreshCatalogDates(mergedEvents)),
+              new Date(),
+              locked,
             ),
+            mergedEvents,
+            locked,
           ),
-          new Date(),
-          lockedMiniOutingFixtureIds(groups, current.groups),
+          mergedEvents,
         );
         // isAdmin comes only from the trusted seeds, never from persisted
         // (user-editable) localStorage state.

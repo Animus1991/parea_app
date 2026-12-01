@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { safeStorage } from '../lib/safeStorage';
+import { STORAGE_FULL_EVENT, safeStorage } from '../lib/safeStorage';
 import {
   DEFAULT_QUICK_NAV_LAYOUT,
   type QuickNavLayout,
@@ -53,7 +53,7 @@ interface UIState {
 
 export const useUIStore = create<UIState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       sideNavCollapsed: false,
       commandPaletteOpen: false,
       setSideNavCollapsed: (sideNavCollapsed) => set({ sideNavCollapsed }),
@@ -104,6 +104,12 @@ export const useUIStore = create<UIState>()(
         }),
       addCustomChatHat: (hat) => {
         let added = false;
+        const previousStyle = get().chatHatStyle;
+        let storageFull = false;
+        const markFull = () => {
+          storageFull = true;
+        };
+        if (typeof window !== 'undefined') window.addEventListener(STORAGE_FULL_EVENT, markFull);
         set((s) => {
           if (!isCustomChatHat(hat) || s.customChatHats.length >= MAX_CUSTOM_CHAT_HATS) return s;
           if ((hat.src?.length ?? 0) > MAX_CUSTOM_HAT_DATA_URL_CHARS) return s;
@@ -115,6 +121,14 @@ export const useUIStore = create<UIState>()(
             dismissedChatHats: s.dismissedChatHats.filter((id) => id !== hat.id),
           };
         });
+        if (typeof window !== 'undefined') window.removeEventListener(STORAGE_FULL_EVENT, markFull);
+        if (added && storageFull) {
+          set((s) => ({
+            customChatHats: s.customChatHats.filter((h) => h.id !== hat.id),
+            chatHatStyle: previousStyle,
+          }));
+          return false;
+        }
         return added;
       },
       removeCustomChatHat: (id) =>
