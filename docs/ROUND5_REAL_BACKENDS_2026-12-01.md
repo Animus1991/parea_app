@@ -173,6 +173,7 @@ A cohort with fewer than 5 new devices shows no percentage.
 | Token contrast | 100/100 AA across 10 themes |
 | Vitest | 559 passed, 30 skipped (emulator only) |
 | Firestore rules (emulator) | 30/30 |
-| Playwright (app) | see the PR |
-| Playwright on the real server (`npm run test:e2e:server`, new in CI) | invites, «Ξανά μαζί», calls (video frames both ways), selfie, venue holds, metrics |
+| Playwright, app (`npm run test:e2e`) | 251 tests: 249 passed in a parallel local run; the other 2 passed on rerun (load timing). CI (one worker) green |
+| a11y matrix with colour contrast | 30/30 for the new and touched pages × 5 themes (reply link, venue, tickets, event, verification, admin) |
+| Playwright on the real server (`npm run test:e2e:server`, new in CI) | 7/7, three runs in a row: invites, «Ξανά μαζί», calls (video frames both ways), selfie, venue holds, metrics (2) |
 | Build | main chunk 499 kB; the face detector and its runtime are separate lazy chunks |
