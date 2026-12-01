@@ -103,7 +103,7 @@ test.describe('Group outings', () => {
     await enterDemoGuest(page);
     await page.goto('/night/g2');
     const panel = page.getByRole('region', { name: /Εισιτήρια ομάδας|Group tickets/ });
-    await panel.getByRole('button', { name: /Κράτησε \d+ θέσεις μαζί|Hold \d+ seats together/ }).click();
+    await panel.getByRole('button', { name: /Κράτησε \d+ θέσ(?:η|εις) μαζί|Hold \d+ seats? together/ }).click();
     await expect(panel.getByRole('status')).toContainText(/Πλήρωσαν 0 από|0 of .* have paid/);
     await expect(panel.getByText(/δεν γίνεται πραγματική χρέωση|nobody is charged/)).toBeVisible();
   });

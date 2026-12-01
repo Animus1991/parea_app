@@ -6,7 +6,7 @@ test('the venue confirms the group’s seats through a link, without an account;
   await enterDemoGuest(page);
   await page.goto('/night/g2');
   const panel = page.getByRole('region', { name: /Εισιτήρια ομάδας|Group tickets/ });
-  await panel.getByRole('button', { name: /Κράτησε \d+ θέσεις μαζί|Hold \d+ seats together/ }).click();
+  await panel.getByRole('button', { name: /Κράτησε \d+ θέσ(?:η|εις) μαζί|Hold \d+ seats? together/ }).click();
   await expect(panel.getByRole('status')).toContainText(/Περιμένουμε τον χώρο|Waiting for the venue/);
   await panel.getByRole('button', { name: /^Αντιγραφή$|^Copy$/ }).click();
   const link = await page.evaluate(() => navigator.clipboard.readText());

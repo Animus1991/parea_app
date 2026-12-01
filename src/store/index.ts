@@ -11,6 +11,7 @@ import { coerceAuthoredSeasonToLive } from "../lib/demoCatalogDates";
 import { preserveScheduleOverrides, withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
 import { groupsAfterReschedule, reopenGroupsForMovedEvents, withDateAcceptance } from "../lib/dateAcceptance";
 import { eventCoverUrl } from "../lib/eventCover";
+import { formatPlanWhen } from "../lib/dateLocale";
 import { isLiveCatalogEvent } from "../lib/eventDisplay";
 import { lockedMiniOutingFixtureIds, preserveLockedFixtureDates, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
 import { applyDefaultCardImageDepthIfUnset } from "../lib/discoverCardImagePreview";
@@ -1154,8 +1155,8 @@ export const useStore = create<AppState>()(
       get().addNotification({
         id: `n_resched_${stamp}_${i}`,
         type: 'conditions',
-        messageGr: `Νέα ημερομηνία για «${event.title}»: ${date} ${time}. Δες αν σου ταιριάζει.`,
-        messageEn: `New date for “${event.title}”: ${date} ${time}. Check that it suits you.`,
+        messageGr: `Νέα ημερομηνία για «${event.title}»: ${formatPlanWhen(date, time, 'el')}. Δες αν σου ταιριάζει.`,
+        messageEn: `New date for “${event.title}”: ${formatPlanWhen(date, time, 'en')}. Check that it suits you.`,
         timeGr: 'μόλις τώρα',
         timeEn: 'just now',
         read: false,

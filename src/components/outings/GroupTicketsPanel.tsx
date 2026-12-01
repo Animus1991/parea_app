@@ -7,6 +7,7 @@ import { activeTicketPartner } from '../../services/ticketPartner';
 import { Button } from '../common/Button';
 import type { Event, Group, User } from '../../types';
 import { formatEur } from '../../lib/money';
+import { countNoun } from '../../lib/plural';
 
 /**
  * Group tickets (more.com-style, adapted). Φ29: with the app's server the host
@@ -79,7 +80,7 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
     const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> };
     if (link && nav.share) {
       await nav
-        .share({ title: event.title, text: t(`Κράτηση ${group.members.length} θέσεων για «${event.title}»`, `Hold ${group.members.length} seats for «${event.title}»`), url: link })
+        .share({ title: event.title, text: t(`Κράτηση ${group.members.length} ${group.members.length === 1 ? 'θέσης' : 'θέσεων'} για «${event.title}»`, `Hold ${countNoun(group.members.length, 'seat', 'seats')} for «${event.title}»`), url: link })
         .catch(() => undefined);
     } else void copyLink();
   };
@@ -112,7 +113,7 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
         <div className="mt-3 space-y-2">
           <p className="flex items-center gap-1.5 text-sm font-bold text-ink" role="status">
             <Store className="h-4 w-4" aria-hidden />
-            {t(`Περιμένουμε τον χώρο να επιβεβαιώσει ${Object.keys(r!.payments).length} θέσεις`, `Waiting for the venue to confirm ${Object.keys(r!.payments).length} seats`)}
+            {t(`Περιμένουμε τον χώρο να επιβεβαιώσει ${countNoun(Object.keys(r!.payments).length, 'θέση', 'θέσεις')}`, `Waiting for the venue to confirm ${countNoun(Object.keys(r!.payments).length, 'seat', 'seats')}`)}
           </p>
           {isHost && link ? (
             <>
@@ -189,7 +190,7 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
       ) : isHost ? (
         <div className="mt-3">
           <Button size="sm" onClick={() => void hold()} disabled={asking} aria-busy={asking || undefined}>
-            <Ticket className="mr-1.5 h-4 w-4" aria-hidden /> {t(`Κράτησε ${group.members.length} θέσεις μαζί`, `Hold ${group.members.length} seats together`)}
+            <Ticket className="mr-1.5 h-4 w-4" aria-hidden /> {t(`Κράτησε ${countNoun(group.members.length, 'θέση', 'θέσεις')} μαζί`, `Hold ${countNoun(group.members.length, 'seat', 'seats')} together`)}
           </Button>
         </div>
       ) : (
