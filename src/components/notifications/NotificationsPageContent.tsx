@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Bell, Calendar, MessageCircle, Users, CheckCircle2, Trash2, BellOff, PartyPopper, Shield, Star, ChevronDown } from 'lucide-react';
+import { CloudSun, Bell, Calendar, MessageCircle, Users, CheckCircle2, Trash2, BellOff, PartyPopper, Shield, Star, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../../store';
 import type { AppNotification } from '../../data/mockNotifications';
@@ -32,6 +32,7 @@ const iconMap: Record<string, React.ElementType> = {
   group: PartyPopper,
   safety: Shield,
   feedback: Star,
+  conditions: CloudSun,
 };
 
 function notifMessage(notif: AppNotification, t: (el: string, en: string) => string) {
@@ -91,7 +92,7 @@ export default function NotificationsPageContent() {
       );
     else if (activeTab === 'messages') filtered = filtered.filter((n) => n.type === 'message');
     else if (activeTab === 'system')
-      filtered = filtered.filter((n) => n.type === 'system' || n.type === 'reminder' || n.type === 'safety');
+      filtered = filtered.filter((n) => n.type === 'system' || n.type === 'reminder' || n.type === 'safety' || n.type === 'conditions');
     if (pendingFeedbackIds.size === 0) return filtered;
     return filtered.slice().sort((a, b) => {
       const ap = a.type === 'feedback' && a.eventId && pendingFeedbackIds.has(a.eventId) ? 0 : 1;
@@ -136,6 +137,8 @@ export default function NotificationsPageContent() {
     // Match with a real group deep-links Our night; otherwise My plans.
     if (notif.type === 'match') return notif.groupId ? `/night/${notif.groupId}` : '/plans';
     // Event invites (and similar reminders) prefer night → event → plans.
+    // Weather, trip and new-date alerts open the event's «Πριν πας» card.
+    if (notif.type === 'conditions') return notif.eventId ? `/events/${notif.eventId}#conditions` : '/plans';
     if (notif.type === 'reminder') {
       if (notif.groupId) return `/night/${notif.groupId}`;
       if (notif.eventId) return `/events/${notif.eventId}`;
@@ -183,6 +186,7 @@ export default function NotificationsPageContent() {
       case 'achievement':
         return 'bg-purple-100 text-purple-600';
       case 'reminder':
+      case 'conditions':
         return a.isDark ? 'bg-amber-900/30 text-amber-400' : 'bg-amber-100 text-amber-600';
       case 'group':
         return a.isDark ? 'bg-cyan-900/30 text-cyan-400' : 'bg-cyan-100 text-cyan-700';
