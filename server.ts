@@ -21,6 +21,7 @@ import {
 } from './server/auth.ts';
 import { buildCsp, cspHeaderName, cspMode } from './server/csp.ts';
 import { parseTravelQuery, routingConfigured, travelTime } from './server/travelTime.ts';
+import { cachedForecastBody, parseForecastQuery } from './server/forecast.ts';
 import {
   INVITE_ID_PATTERN,
   addResponse,
@@ -296,6 +297,18 @@ async function startServer() {
       console.error('organizer calendar', err);
       res.status(500).json({ error: 'Calendar unavailable' });
     }
+  });
+
+  // «Πριν πας» and the Home weather: forecasts through one shared cache.
+  const forecastLimiter = new RateLimiter(120, 60_000);
+  app.get('/api/forecast', async (req, res) => {
+    if (limited(forecastLimiter, req, res)) return;
+    const q = parseForecastQuery(req.query as Record<string, unknown>);
+    if (!q) return res.status(400).json({ error: 'Invalid query' });
+    const body = await cachedForecastBody(q.lat, q.lng);
+    if (!body) return res.status(502).json({ error: 'Forecast unavailable' });
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    res.type('application/json').send(body);
   });
 
   // «Πριν πας»: driving time with traffic when a routing provider is configured.
