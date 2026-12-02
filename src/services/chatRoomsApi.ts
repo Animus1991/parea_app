@@ -69,11 +69,17 @@ export async function readGroupRoom(
  * Initial members are enrolled only when the room is new. Opening chat or
  * retrying a hold on an existing room must not push a stale local roster.
  */
-export async function syncGroupAdmission(groupId: string, me: string, memberIds: readonly string[] = []): Promise<void> {
+export async function syncGroupAdmission(
+  groupId: string,
+  me: string,
+  memberIds: readonly string[] = [],
+): Promise<'created' | 'exists' | false> {
   const created = await ensureGroupRoom(groupId, me, memberIds);
   await addGroupRoomMember(groupId, me, me);
-  if (created !== 'created') return;
-  for (const id of membersToEnrollOnCreate(true, me, memberIds)) {
-    await addGroupRoomMember(groupId, id, me);
+  if (created === 'created') {
+    for (const id of membersToEnrollOnCreate(true, me, memberIds)) {
+      await addGroupRoomMember(groupId, id, me);
+    }
   }
+  return created;
 }

@@ -258,10 +258,22 @@ export function applyAuthoritativeGroupMembers<T extends { id: string; members: 
   return groups.map((g) => (g.id === groupId ? { ...g, members: [...members] } : g));
 }
 
-/** Hold retries must not collapse an existing outing to a one-member chat roster. */
-export function shouldApplyHoldRoster(localMembers: readonly string[], serverMembers: readonly string[]): boolean {
+/**
+ * Apply a hold-conflict roster unless it is an incomplete new room (host-only
+ * after create). A verified one-person roster — room already existed, remaining
+ * member is the host — is a real last-guest leave and must update seats.
+ */
+export function shouldApplyHoldRoster(
+  localMembers: readonly string[],
+  serverMembers: readonly string[],
+  opts?: { roomExisted?: boolean; hostId?: string | null },
+): boolean {
   if (!serverMembers.length) return false;
-  if (localMembers.length > 1 && serverMembers.length === 1) return false;
+  const remaining = [...new Set(serverMembers)];
+  if (localMembers.length > 1 && remaining.length === 1) {
+    const only = remaining[0];
+    return Boolean(opts?.roomExisted && opts.hostId && only === opts.hostId && localMembers.includes(only));
+  }
   return true;
 }
 
@@ -808,7 +820,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
       const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
       const hostKey = newHostKey();
-      await syncGroupAdmission(groupId, me.id, group.members);
+      const admission = await syncGroupAdmission(groupId, me.id, group.members);
       const created = await createVenueHold(
         {
           eventTitle: event.title,
@@ -829,7 +841,12 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
             const room = await readGroupRoom(groupId, me.id);
             members = room?.members ?? [];
           }
-          if (shouldApplyHoldRoster(group.members, members)) {
+          if (
+            shouldApplyHoldRoster(group.members, members, {
+              roomExisted: admission === 'exists',
+              hostId: group.hostId,
+            })
+          ) {
             set((st) => ({ groups: applyAuthoritativeGroupMembers(st.groups, groupId, members) }));
           }
         }
