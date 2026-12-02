@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useStore } from './index';
-import { venueSecretsForHold } from './outingsSlice';
+import { applyAuthoritativeGroupMembers, shouldApplyHoldRoster, venueSecretsForHold } from './outingsSlice';
+import { membersToEnrollOnCreate } from '../services/chatRoomsApi';
+import { parseRosterConflict } from '../services/ticketHoldsApi';
 import { currentCheckInCode, checkInPayload } from '../lib/checkIn';
 import { isLiveCatalogEvent } from '../lib/eventDisplay';
 import { decodeCardFragment, inviteReplyUrl } from '../lib/inviteCard';
@@ -124,6 +126,50 @@ describe('outings in the store (Φ27)', () => {
     expect(Object.keys(r.payments)).toHaveLength(4);
     await expect(useStore.getState().payTicketShare('g-nn1')).resolves.toBe(true);
     expect(useStore.getState().groups.find((g) => g.id === 'g-nn1')!.tickets!.payments.u1).toBe('paid');
+  });
+
+  it('parses a roster-mismatch hold response so the host can confirm again', () => {
+    expect(parseRosterConflict(409, { error: 'Roster mismatch', seats: 3, members: ['u1', 'u2', 'u3'] })).toEqual({
+      seats: 3,
+      members: ['u1', 'u2', 'u3'],
+    });
+    expect(parseRosterConflict(201, { error: 'Roster mismatch', seats: 3, members: ['u1'] })).toBeNull();
+    expect(parseRosterConflict(409, { error: 'Hold already open' })).toBeNull();
+  });
+
+  it('enrolls accepted members only when the chat room is new', () => {
+    expect(membersToEnrollOnCreate(true, 'host', ['host', 'guest'])).toEqual(['guest']);
+    expect(membersToEnrollOnCreate(false, 'host', ['host', 'guest', 'stale'])).toEqual([]);
+  });
+
+  it('does not collapse a newly created outing to a one-member hold roster', () => {
+    expect(shouldApplyHoldRoster(['u1', 'u2'], ['u1'])).toBe(false);
+    expect(shouldApplyHoldRoster(['host', 'guest'], ['host'], { roomExisted: false, hostId: 'host' })).toBe(false);
+    expect(shouldApplyHoldRoster(['u1', 'u2'], ['u1', 'u2', 'u3'])).toBe(true);
+    expect(shouldApplyHoldRoster(['u1'], ['u1'])).toBe(true);
+  });
+
+  it('applies a verified one-person roster after the last guest leaves', () => {
+    // Wine-and-painting (g-nn2): u2 hosts, u4 leaves on another device.
+    expect(shouldApplyHoldRoster(['u2', 'u4'], ['u2'], { roomExisted: true, hostId: 'u2' })).toBe(true);
+    const next = applyAuthoritativeGroupMembers(
+      [{ id: 'g-nn2', members: ['u2', 'u4'] }],
+      'g-nn2',
+      ['u2'],
+    );
+    expect(next[0].members).toEqual(['u2']);
+    expect(shouldApplyHoldRoster(['u2', 'u4'], ['u4'], { roomExisted: true, hostId: 'u2' })).toBe(false);
+  });
+
+  it('updates the displayed seat count from the server roster without creating a hold', () => {
+    const before = useStore.getState().groups.find((g) => g.id === 'g-nn1')!;
+    expect(before.members.length).toBeGreaterThan(2);
+    expect(before.tickets).toBeUndefined();
+    const next = applyAuthoritativeGroupMembers(useStore.getState().groups, 'g-nn1', ['u1', 'u2']);
+    const g = next.find((x) => x.id === 'g-nn1')!;
+    expect(g.members).toEqual(['u1', 'u2']);
+    expect(g.tickets).toBeUndefined();
+    expect(g.members.length).toBe(2);
   });
 
   it('does not reuse venue keys from a replaced hold', () => {

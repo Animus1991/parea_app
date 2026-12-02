@@ -29,6 +29,37 @@ export interface CallState {
   userIds: string[];
 }
 
+/** One in-flight call_join per socket and conversation. Leave/disconnect drop it. */
+export class PendingCallJoinGate {
+  private seq = 0;
+  private pending = new Map<string, number>();
+
+  private key(peerId: string, conversationId: string) {
+    return `${peerId}\0${conversationId}`;
+  }
+
+  begin(peerId: string, conversationId: string): number {
+    const token = ++this.seq;
+    this.pending.set(this.key(peerId, conversationId), token);
+    return token;
+  }
+
+  stillPending(peerId: string, conversationId: string, token: number): boolean {
+    return this.pending.get(this.key(peerId, conversationId)) === token;
+  }
+
+  cancel(peerId: string, conversationId: string): void {
+    this.pending.delete(this.key(peerId, conversationId));
+  }
+
+  cancelAll(peerId: string): void {
+    const prefix = `${peerId}\0`;
+    for (const key of [...this.pending.keys()]) {
+      if (key.startsWith(prefix)) this.pending.delete(key);
+    }
+  }
+}
+
 export class CallRegistry {
   private rooms = new Map<string, Map<string, CallMember>>();
 

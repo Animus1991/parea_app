@@ -37,7 +37,7 @@ import { placeForArea } from '../lib/miniOutings';
 import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOutings';
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
 import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
-import { ensureGroupRoom, syncGroupAdmission } from '../services/chatRoomsApi';
+import { ensureGroupRoom, readGroupRoom, syncGroupAdmission } from '../services/chatRoomsApi';
 import {
   cancelGroupHold,
   cancelVenueHold,
@@ -248,6 +248,34 @@ const MINI_DEFAULTS: Record<MiniOutingKind, { category: string; el: string; dura
   run: { category: 'Sports', el: 'Τρέξιμο', duration: '1h' },
   drink: { category: 'Food & Drink', el: 'Ένα ποτό', duration: '1h 30m' },
 };
+
+/** Replace the host's displayed roster with the server's, without changing seats on an uncreated hold. */
+export function applyAuthoritativeGroupMembers<T extends { id: string; members: string[] }>(
+  groups: T[],
+  groupId: string,
+  members: string[],
+): T[] {
+  return groups.map((g) => (g.id === groupId ? { ...g, members: [...members] } : g));
+}
+
+/**
+ * Apply a hold-conflict roster unless it is an incomplete new room (host-only
+ * after create). A verified one-person roster — room already existed, remaining
+ * member is the host — is a real last-guest leave and must update seats.
+ */
+export function shouldApplyHoldRoster(
+  localMembers: readonly string[],
+  serverMembers: readonly string[],
+  opts?: { roomExisted?: boolean; hostId?: string | null },
+): boolean {
+  if (!serverMembers.length) return false;
+  const remaining = [...new Set(serverMembers)];
+  if (localMembers.length > 1 && remaining.length === 1) {
+    const only = remaining[0];
+    return Boolean(opts?.roomExisted && opts.hostId && only === opts.hostId && localMembers.includes(only));
+  }
+  return true;
+}
 
 /** Keep host/venue secrets only when they belong to this hold, not a replacement. */
 export function venueSecretsForHold(
@@ -792,7 +820,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
       const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
       const hostKey = newHostKey();
-      await syncGroupAdmission(groupId, me.id, group.members);
+      const admission = await syncGroupAdmission(groupId, me.id, group.members);
       const created = await createVenueHold(
         {
           eventTitle: event.title,
@@ -806,7 +834,24 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         hostKey,
         { groupId, me: me.id },
       );
-      if (created.ok === false) return created.reason;
+      if (created.ok === false) {
+        if (created.reason === 'conflict') {
+          let members = created.members;
+          if (!members.length) {
+            const room = await readGroupRoom(groupId, me.id);
+            members = room?.members ?? [];
+          }
+          if (
+            shouldApplyHoldRoster(group.members, members, {
+              roomExisted: admission === 'exists',
+              hostId: group.hostId,
+            })
+          ) {
+            set((st) => ({ groups: applyAuthoritativeGroupMembers(st.groups, groupId, members) }));
+          }
+        }
+        return created.reason;
+      }
       const tickets: TicketReservation = {
         id: created.id,
         provider: 'venue',

@@ -34,7 +34,7 @@ import {
   validHostKey,
 } from './server/invitesStore.ts';
 import { listMatches, openSeeAgainDb, sanitizePicks, submitPicks, validSeeAgainId } from './server/seeAgainStore.ts';
-import { CallRegistry, iceServersFromEnv, sanitizeCallSignal, type CallMode } from './server/calls.ts';
+import { CallRegistry, PendingCallJoinGate, iceServersFromEnv, sanitizeCallSignal, type CallMode } from './server/calls.ts';
 import { buildReport, openMetricsDb, recordPing } from './server/loyaltyMetrics.ts';
 import { sanitizePing } from './src/lib/loyaltyCore.ts';
 import {
@@ -377,7 +377,9 @@ async function startServer() {
       const members = chatMembersOf(groupId);
       const hostId = getRoom(groupId)?.hostId;
       if (!members.length || !hostId) return res.status(403).json({ error: 'Not the host' });
-      if (card.seats !== members.length) return res.status(409).json({ error: 'Roster mismatch' });
+      if (card.seats !== members.length) {
+        return res.status(409).json({ error: 'Roster mismatch', seats: members.length, members });
+      }
       if (hasActiveGroupHold(holdsDb, groupId)) return res.status(409).json({ error: 'Hold already open' });
       return res.status(201).json(createHold(holdsDb, { ...card, seats: members.length }, hostKey, new Date(), { groupId, members, hostId }));
     }
@@ -462,6 +464,18 @@ async function startServer() {
     res.json(result);
   });
   const chatRoomLimiter = new RateLimiter(40, 60_000);
+  app.get('/api/chat-rooms/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const identities = actorIdentities(req, res);
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
+    if (limited(inviteReadLimiter, req, res)) return;
+    const room = getRoom(id);
+    if (!room) return res.status(404).json({ error: 'Not found' });
+    if (!isChatMemberAny(id, identities)) return res.status(403).json({ error: 'Not a member' });
+    res.json({ id: room.id, kind: room.kind, hostId: room.hostId, members: [...room.members], seats: room.members.size });
+  });
   app.put('/api/chat-rooms/:id', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const id = String(req.params.id);
@@ -469,18 +483,27 @@ async function startServer() {
     if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
     if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
     if (limited(chatRoomLimiter, req, res)) return;
-    const kind = (req.body as { kind?: unknown; peerId?: unknown } | undefined)?.kind;
+    const body = (req.body as { kind?: unknown; peerId?: unknown; memberIds?: unknown } | undefined) ?? {};
+    const kind = body.kind;
     const token = bearerToken(req.get('Authorization'));
     const projectId = AUTH.mode === 'firebase' ? AUTH.projectId : undefined;
     if (kind === 'direct') {
-      const peerId = (req.body as { peerId?: unknown }).peerId;
+      const peerId = body.peerId;
       if (typeof peerId !== 'string') return res.status(400).json({ error: 'Peer required' });
       const result = await ensureDirectTrusted(id, identities, peerId, { token, projectId });
       if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
       if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
       return res.json({ ok: true });
     }
-    const result = await ensureGroupTrusted(id, identities[identities.length - 1], { token, projectId, identities });
+    const extras = Array.isArray(body.memberIds)
+      ? body.memberIds.filter((uid): uid is string => typeof uid === 'string')
+      : [];
+    const result = await ensureGroupTrusted(id, identities[identities.length - 1], {
+      token,
+      projectId,
+      identities,
+      extras,
+    });
     if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
     if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
     res.status(result === 'created' ? 201 : 200).json({ ok: true });
@@ -791,6 +814,7 @@ async function startServer() {
   const chatLimiter = new RateLimiter(20, 10_000);
   // Φ29 — calls: one registry per server; ICE candidates come in bursts.
   const calls = new CallRegistry();
+  const pendingCallJoins = new PendingCallJoinGate();
   const signalLimiter = new RateLimiter(300, 10_000);
   onMemberRemoved((roomId, userId) => {
     for (const alias of chatAliases(roomId)) {
@@ -838,14 +862,15 @@ async function startServer() {
       : null;
     const projectId = AUTH.mode === 'firebase' ? AUTH.projectId : undefined;
     const admitChat = async (conversationId: unknown): Promise<string | null> => {
-      const check = checkChatJoin(conversationId, userId, joined, (id) => isChatMemberAny(id, identities));
-      if (check.ok) return conversationId as string;
-      if (check.reason !== 'membership' || !userId || typeof conversationId !== 'string' || !handshakeToken || !projectId) {
-        return null;
+      // Shape first (id, identity, join limit). Membership always rechecks the
+      // authoritative roster so Firestore revocations drop people who were local.
+      const shape = checkChatJoin(conversationId, userId, joined);
+      if (!shape.ok) return null;
+      const id = conversationId as string;
+      if (handshakeToken && projectId) {
+        return (await isChatMemberAsync(id, userId, { token: handshakeToken, projectId, identities })) ? id : null;
       }
-      return (await isChatMemberAsync(conversationId, userId, { token: handshakeToken, projectId, identities }))
-        ? conversationId
-        : null;
+      return isChatMemberAny(id, identities) ? id : null;
     };
 
     socket.on('join_room', async (conversationId: unknown) => {
@@ -863,7 +888,9 @@ async function startServer() {
     socket.on('call_join', async (data: unknown) => {
       const d = (data ?? {}) as { conversationId?: unknown; mode?: unknown };
       const conversationId = typeof d.conversationId === 'string' ? d.conversationId : '';
+      const token = pendingCallJoins.begin(socket.id, conversationId);
       const id = await admitChat(conversationId);
+      if (!pendingCallJoins.stillPending(socket.id, conversationId, token) || !socket.connected) return;
       if (!userId || !id) return socket.emit('call_error', { conversationId, reason: 'not_member' });
       // Signaling subscription is independent of the text transport.
       joined.add(id);
@@ -889,6 +916,7 @@ async function startServer() {
       io.to(to).emit('call_signal', { conversationId, from: socket.id, userId, signal });
     });
     const leaveCall = (conversationId: string) => {
+      pendingCallJoins.cancel(socket.id, conversationId);
       if (!calls.leave(conversationId, socket.id)) return;
       socket.leave(`call:${conversationId}`);
       io.to(`call:${conversationId}`).emit('call_peer_left', { conversationId, peerId: socket.id });
@@ -899,6 +927,7 @@ async function startServer() {
       if (typeof conversationId === 'string') leaveCall(conversationId);
     });
     socket.on('disconnect', () => {
+      pendingCallJoins.cancelAll(socket.id);
       for (const conversationId of calls.leaveAll(socket.id)) {
         io.to(`call:${conversationId}`).emit('call_peer_left', { conversationId, peerId: socket.id });
         callState(conversationId);

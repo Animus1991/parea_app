@@ -66,6 +66,8 @@ export function GroupTicketsPanel({ group, event, members, isHost }: { group: Gr
         toast.success(t('Κρατήθηκαν θέσεις για την ομάδα.', 'Seats held for the group.'));
       } else if (asked === 'denied') {
         toast.error(t('Δεν έχεις δικαίωμα για κράτηση σε αυτή την ομάδα.', 'You cannot request a hold for this group.'));
+      } else if (asked === 'conflict') {
+        toast.error(t('Ο αριθμός θέσεων άλλαξε — επιβεβαίωσε ξανά.', 'Seat count updated — confirm again.'));
       } else {
         toast.error(t('Δεν έγινε η κράτηση.', 'Could not hold seats.'));
       }
