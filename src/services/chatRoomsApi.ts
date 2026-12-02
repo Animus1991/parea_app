@@ -4,12 +4,24 @@
  */
 import { identityHeaders, jsonInit, softCall } from './softApi';
 
-export async function ensureGroupRoom(groupId: string, me: string): Promise<boolean> {
+export async function ensureGroupRoom(
+  groupId: string,
+  me: string,
+  memberIds: readonly string[] = [],
+): Promise<'created' | 'exists' | false> {
   const res = await softCall(`/api/chat-rooms/${encodeURIComponent(groupId)}`, {
     method: 'PUT',
-    ...jsonInit({ kind: 'group' }, await identityHeaders(me)),
+    ...jsonInit({ kind: 'group', memberIds: [...memberIds] }, await identityHeaders(me)),
   });
-  return Boolean(res && (res.status === 200 || res.status === 201));
+  if (res?.status === 201) return 'created';
+  if (res?.status === 200) return 'exists';
+  return false;
+}
+
+/** Host may add the initial roster only when the room was just created. */
+export function membersToEnrollOnCreate(created: boolean, me: string, memberIds: readonly string[] = []): string[] {
+  if (!created) return [];
+  return [...new Set(memberIds)].filter((id) => id !== me);
 }
 
 export async function addGroupRoomMember(groupId: string, userId: string, me: string): Promise<boolean> {
@@ -54,10 +66,14 @@ export async function readGroupRoom(
 
 /**
  * Ensure the room exists and re-admit the caller if they are already a member.
- * Does not push a local member list — a stale host roster must not re-enroll
- * people who already left.
+ * Initial members are enrolled only when the room is new. Opening chat or
+ * retrying a hold on an existing room must not push a stale local roster.
  */
-export async function syncGroupAdmission(groupId: string, me: string, _memberIds: readonly string[] = []): Promise<void> {
-  await ensureGroupRoom(groupId, me);
+export async function syncGroupAdmission(groupId: string, me: string, memberIds: readonly string[] = []): Promise<void> {
+  const created = await ensureGroupRoom(groupId, me, memberIds);
   await addGroupRoomMember(groupId, me, me);
+  if (created !== 'created') return;
+  for (const id of membersToEnrollOnCreate(true, me, memberIds)) {
+    await addGroupRoomMember(groupId, id, me);
+  }
 }

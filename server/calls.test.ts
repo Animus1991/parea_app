@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { CALL_MAX_PEERS, CallRegistry, iceServersFromEnv, sanitizeCallSignal } from './calls';
+import { CALL_MAX_PEERS, CallRegistry, PendingCallJoinGate, iceServersFromEnv, sanitizeCallSignal } from './calls';
 
 const member = (peerId: string, userId = peerId, mode: 'video' | 'audio' = 'video', joinedAt = 0) => ({ peerId, userId, mode, joinedAt });
 
@@ -42,6 +42,58 @@ describe('group calls — signaling registry', () => {
     });
     expect(sanitizeCallSignal({ candidate: { candidate: 42 } })).toBeNull();
     expect(sanitizeCallSignal('hello')).toBeNull();
+  });
+});
+
+describe('pending call joins during membership lookup', () => {
+  it('does not register a caller who left before a deferred lookup finished', async () => {
+    const gate = new PendingCallJoinGate();
+    const reg = new CallRegistry();
+    const token = gate.begin('s1', 'g1');
+    let resolveLookup!: (id: string | null) => void;
+    const lookup = new Promise<string | null>((resolve) => {
+      resolveLookup = resolve;
+    });
+    const finish = (async () => {
+      const id = await lookup;
+      if (!gate.stillPending('s1', 'g1', token) || !id) return false;
+      reg.join('g1', member('s1', 'u1', 'video', 1));
+      return true;
+    })();
+    gate.cancel('s1', 'g1');
+    resolveLookup('g1');
+    expect(await finish).toBe(false);
+    expect(reg.state('g1').count).toBe(0);
+  });
+
+  it('does not register a caller who disconnected before a deferred lookup finished', async () => {
+    const gate = new PendingCallJoinGate();
+    const reg = new CallRegistry();
+    const token = gate.begin('s1', 'g1');
+    let resolveLookup!: (id: string | null) => void;
+    const lookup = new Promise<string | null>((resolve) => {
+      resolveLookup = resolve;
+    });
+    const finish = (async () => {
+      const id = await lookup;
+      const connected = false;
+      if (!gate.stillPending('s1', 'g1', token) || !connected || !id) return false;
+      reg.join('g1', member('s1', 'u1', 'video', 1));
+      return true;
+    })();
+    gate.cancelAll('s1');
+    resolveLookup('g1');
+    expect(await finish).toBe(false);
+    expect(reg.has('g1', 's1')).toBe(false);
+  });
+
+  it('keeps a later join when an earlier lookup for the same room is cancelled', async () => {
+    const gate = new PendingCallJoinGate();
+    const first = gate.begin('s1', 'g1');
+    gate.cancel('s1', 'g1');
+    const second = gate.begin('s1', 'g1');
+    expect(gate.stillPending('s1', 'g1', first)).toBe(false);
+    expect(gate.stillPending('s1', 'g1', second)).toBe(true);
   });
 });
 

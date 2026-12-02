@@ -8,6 +8,7 @@ import {
   ensureDirectTrusted,
   ensureGroup,
   ensureGroupTrusted,
+  getRoom,
   identitiesFor,
   isChatMember,
   isChatMemberAny,
@@ -191,6 +192,49 @@ describe('chat membership for calls and rooms', () => {
     expect(addRoomMember('g_stale_sync', 'u2', ['u2'])).toBe('forbidden');
     expect(isChatMember('g_stale_sync', 'u2')).toBe(false);
     expect(addRoomMember('g_stale_sync', 'u2', ['u1'])).toBe('ok');
+  });
+
+  it('does not let a member change room type or steal the host', async () => {
+    rememberChatMembers('g_own', ['host', 'member']);
+    const switched = applyAuthoritativeMembers('g_own', ['member', 'host'], { kind: 'direct' });
+    expect(switched.kind).toBe('group');
+    expect(switched.hostId).toBe('host');
+    const restored = applyAuthoritativeMembers('g_own', ['member', 'host'], { kind: 'group' });
+    expect(restored.kind).toBe('group');
+    expect(restored.hostId).toBe('host');
+    setFirestoreRoomLookupForTests(async () => ['member', 'host']);
+    await expect(ensureDirectTrusted('g_own', ['member'], 'host', { token: 't', projectId: 'p' })).resolves.toBe('ok');
+    expect(getRoom('g_own')?.kind).toBe('group');
+    expect(getRoom('g_own')?.hostId).toBe('host');
+  });
+
+  it('enrolls authorized initial members when a new room is created, not on a later retry', () => {
+    expect(ensureGroup('g_accept', 'host', ['guest', 'host'])).toBe('created');
+    expect(chatMembersOf('g_accept').sort()).toEqual(['guest', 'host']);
+    expect(isChatMember('g_accept', 'guest')).toBe(true);
+    const holds = openTicketHoldsDb(':memory:');
+    const card = {
+      eventTitle: 'Concert',
+      date: '2026-12-12',
+      time: '21:30',
+      area: 'Γκάζι',
+      seats: 2,
+      unitPrice: 12.5,
+      hostFirstName: 'Μαρία',
+    };
+    const { id } = createHold(holds, card, 'h'.repeat(32), new Date(), {
+      groupId: 'g_accept',
+      members: chatMembersOf('g_accept'),
+      hostId: 'host',
+    });
+    expect(id).toMatch(/^hold_/);
+    expect(readHoldForMember(holds, 'g_accept', ['guest'], (uid) => isChatMember('g_accept', uid))).toMatchObject({
+      id,
+      seats: 2,
+    });
+    expect(ensureGroup('g_accept', 'host', ['guest', 'other'])).toBe('exists');
+    expect(addRoomMember('g_accept', 'other', ['other'])).toBe('forbidden');
+    expect(chatMembersOf('g_accept').sort()).toEqual(['guest', 'host']);
   });
 
   it('drops a departed member from the live roster used for holds', () => {

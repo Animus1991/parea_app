@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useStore } from './index';
-import { applyAuthoritativeGroupMembers, venueSecretsForHold } from './outingsSlice';
+import { applyAuthoritativeGroupMembers, shouldApplyHoldRoster, venueSecretsForHold } from './outingsSlice';
+import { membersToEnrollOnCreate } from '../services/chatRoomsApi';
 import { parseRosterConflict } from '../services/ticketHoldsApi';
 import { currentCheckInCode, checkInPayload } from '../lib/checkIn';
 import { isLiveCatalogEvent } from '../lib/eventDisplay';
@@ -134,6 +135,17 @@ describe('outings in the store (Φ27)', () => {
     });
     expect(parseRosterConflict(201, { error: 'Roster mismatch', seats: 3, members: ['u1'] })).toBeNull();
     expect(parseRosterConflict(409, { error: 'Hold already open' })).toBeNull();
+  });
+
+  it('enrolls accepted members only when the chat room is new', () => {
+    expect(membersToEnrollOnCreate(true, 'host', ['host', 'guest'])).toEqual(['guest']);
+    expect(membersToEnrollOnCreate(false, 'host', ['host', 'guest', 'stale'])).toEqual([]);
+  });
+
+  it('does not collapse an existing outing to a one-member hold roster', () => {
+    expect(shouldApplyHoldRoster(['u1', 'u2'], ['u1'])).toBe(false);
+    expect(shouldApplyHoldRoster(['u1', 'u2'], ['u1', 'u2', 'u3'])).toBe(true);
+    expect(shouldApplyHoldRoster(['u1'], ['u1'])).toBe(true);
   });
 
   it('updates the displayed seat count from the server roster without creating a hold', () => {

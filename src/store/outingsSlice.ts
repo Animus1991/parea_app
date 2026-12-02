@@ -258,6 +258,13 @@ export function applyAuthoritativeGroupMembers<T extends { id: string; members: 
   return groups.map((g) => (g.id === groupId ? { ...g, members: [...members] } : g));
 }
 
+/** Hold retries must not collapse an existing outing to a one-member chat roster. */
+export function shouldApplyHoldRoster(localMembers: readonly string[], serverMembers: readonly string[]): boolean {
+  if (!serverMembers.length) return false;
+  if (localMembers.length > 1 && serverMembers.length === 1) return false;
+  return true;
+}
+
 /** Keep host/venue secrets only when they belong to this hold, not a replacement. */
 export function venueSecretsForHold(
   existing: TicketReservation | undefined,
@@ -801,7 +808,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
       const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
       const hostKey = newHostKey();
-      await syncGroupAdmission(groupId, me.id);
+      await syncGroupAdmission(groupId, me.id, group.members);
       const created = await createVenueHold(
         {
           eventTitle: event.title,
@@ -822,7 +829,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
             const room = await readGroupRoom(groupId, me.id);
             members = room?.members ?? [];
           }
-          if (members.length) {
+          if (shouldApplyHoldRoster(group.members, members)) {
             set((st) => ({ groups: applyAuthoritativeGroupMembers(st.groups, groupId, members) }));
           }
         }

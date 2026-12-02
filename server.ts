@@ -34,7 +34,7 @@ import {
   validHostKey,
 } from './server/invitesStore.ts';
 import { listMatches, openSeeAgainDb, sanitizePicks, submitPicks, validSeeAgainId } from './server/seeAgainStore.ts';
-import { CallRegistry, iceServersFromEnv, sanitizeCallSignal, type CallMode } from './server/calls.ts';
+import { CallRegistry, PendingCallJoinGate, iceServersFromEnv, sanitizeCallSignal, type CallMode } from './server/calls.ts';
 import { buildReport, openMetricsDb, recordPing } from './server/loyaltyMetrics.ts';
 import { sanitizePing } from './src/lib/loyaltyCore.ts';
 import {
@@ -483,18 +483,27 @@ async function startServer() {
     if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
     if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
     if (limited(chatRoomLimiter, req, res)) return;
-    const kind = (req.body as { kind?: unknown; peerId?: unknown } | undefined)?.kind;
+    const body = (req.body as { kind?: unknown; peerId?: unknown; memberIds?: unknown } | undefined) ?? {};
+    const kind = body.kind;
     const token = bearerToken(req.get('Authorization'));
     const projectId = AUTH.mode === 'firebase' ? AUTH.projectId : undefined;
     if (kind === 'direct') {
-      const peerId = (req.body as { peerId?: unknown }).peerId;
+      const peerId = body.peerId;
       if (typeof peerId !== 'string') return res.status(400).json({ error: 'Peer required' });
       const result = await ensureDirectTrusted(id, identities, peerId, { token, projectId });
       if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
       if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
       return res.json({ ok: true });
     }
-    const result = await ensureGroupTrusted(id, identities[identities.length - 1], { token, projectId, identities });
+    const extras = Array.isArray(body.memberIds)
+      ? body.memberIds.filter((uid): uid is string => typeof uid === 'string')
+      : [];
+    const result = await ensureGroupTrusted(id, identities[identities.length - 1], {
+      token,
+      projectId,
+      identities,
+      extras,
+    });
     if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
     if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
     res.status(result === 'created' ? 201 : 200).json({ ok: true });
@@ -805,6 +814,7 @@ async function startServer() {
   const chatLimiter = new RateLimiter(20, 10_000);
   // Φ29 — calls: one registry per server; ICE candidates come in bursts.
   const calls = new CallRegistry();
+  const pendingCallJoins = new PendingCallJoinGate();
   const signalLimiter = new RateLimiter(300, 10_000);
   onMemberRemoved((roomId, userId) => {
     for (const alias of chatAliases(roomId)) {
@@ -878,7 +888,9 @@ async function startServer() {
     socket.on('call_join', async (data: unknown) => {
       const d = (data ?? {}) as { conversationId?: unknown; mode?: unknown };
       const conversationId = typeof d.conversationId === 'string' ? d.conversationId : '';
+      const token = pendingCallJoins.begin(socket.id, conversationId);
       const id = await admitChat(conversationId);
+      if (!pendingCallJoins.stillPending(socket.id, conversationId, token) || !socket.connected) return;
       if (!userId || !id) return socket.emit('call_error', { conversationId, reason: 'not_member' });
       // Signaling subscription is independent of the text transport.
       joined.add(id);
@@ -904,6 +916,7 @@ async function startServer() {
       io.to(to).emit('call_signal', { conversationId, from: socket.id, userId, signal });
     });
     const leaveCall = (conversationId: string) => {
+      pendingCallJoins.cancel(socket.id, conversationId);
       if (!calls.leave(conversationId, socket.id)) return;
       socket.leave(`call:${conversationId}`);
       io.to(`call:${conversationId}`).emit('call_peer_left', { conversationId, peerId: socket.id });
@@ -914,6 +927,7 @@ async function startServer() {
       if (typeof conversationId === 'string') leaveCall(conversationId);
     });
     socket.on('disconnect', () => {
+      pendingCallJoins.cancelAll(socket.id);
       for (const conversationId of calls.leaveAll(socket.id)) {
         io.to(`call:${conversationId}`).emit('call_peer_left', { conversationId, peerId: socket.id });
         callState(conversationId);

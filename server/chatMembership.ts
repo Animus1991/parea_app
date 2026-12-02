@@ -191,27 +191,36 @@ export function applyAuthoritativeMembers(
 ): ChatRoom {
   const next = new Set(memberIds.filter((id) => USER_ID.test(id)));
   const existing = getRoom(conversationId);
-  const kind = opts?.kind ?? existing?.kind ?? (conversationId.includes('dm') ? 'direct' : 'group');
-  const hostId =
-    kind === 'direct' ? null : existing?.hostId && next.has(existing.hostId) ? existing.hostId : ([...next][0] ?? null);
-  const removed = existing ? [...existing.members].filter((id) => !next.has(id)) : [];
-  const room = existing ?? { id: conversationId, kind, hostId, members: new Set<string>() };
-  room.kind = kind;
-  room.hostId = hostId;
-  for (const id of [...room.members]) if (!next.has(id)) room.members.delete(id);
-  for (const id of next) room.members.add(id);
-  putRoom(room);
-  for (const userId of removed) {
-    for (const hook of memberRemovedHooks) hook(room.id, userId);
+  if (existing) {
+    // Existing rooms keep their kind and host. A member cannot turn a group
+    // into a DM (which would clear the host) or restore host by roster order.
+    const removed = [...existing.members].filter((id) => !next.has(id));
+    for (const id of [...existing.members]) if (!next.has(id)) existing.members.delete(id);
+    for (const id of next) existing.members.add(id);
+    if (existing.hostId && !existing.members.has(existing.hostId)) {
+      existing.hostId = [...existing.members][0] ?? null;
+    }
+    persistRoom(existing);
+    for (const userId of removed) {
+      for (const hook of memberRemovedHooks) hook(existing.id, userId);
+    }
+    return existing;
   }
-  return room;
+  const kind = opts?.kind ?? (conversationId.includes('dm') ? 'direct' : 'group');
+  const hostId = kind === 'direct' ? null : ([...next][0] ?? null);
+  return putRoom({ id: conversationId, kind, hostId, members: next });
 }
 
-export function ensureGroup(id: string, hostId: string): 'created' | 'exists' | 'invalid' {
+export function ensureGroup(
+  id: string,
+  hostId: string,
+  extras: readonly string[] = [],
+): 'created' | 'exists' | 'invalid' {
   if (!ROOM_ID.test(id) || !USER_ID.test(hostId)) return 'invalid';
   const existing = getRoom(id);
   if (existing) return 'exists';
-  putRoom({ id, kind: 'group', hostId, members: new Set([hostId]) });
+  const members = new Set([hostId, ...extras.filter((uid) => USER_ID.test(uid))]);
+  putRoom({ id, kind: 'group', hostId, members });
   return 'created';
 }
 
@@ -251,7 +260,7 @@ async function defaultFirestoreLookup(conversationId: string, token: string, pro
 export async function ensureGroupTrusted(
   id: string,
   hostId: string,
-  opts?: { token?: string | null; projectId?: string; identities?: readonly string[] },
+  opts?: { token?: string | null; projectId?: string; identities?: readonly string[]; extras?: readonly string[] },
 ): Promise<'created' | 'exists' | 'invalid' | 'forbidden'> {
   if (!ROOM_ID.test(id) || !USER_ID.test(hostId)) return 'invalid';
   const identities = opts?.identities?.length ? opts.identities : [hostId];
@@ -264,7 +273,7 @@ export async function ensureGroupTrusted(
       return existed ? 'exists' : 'created';
     }
   }
-  return ensureGroup(id, hostId);
+  return ensureGroup(id, hostId, opts?.extras);
 }
 
 export function addRoomMember(
