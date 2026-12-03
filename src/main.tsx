@@ -9,28 +9,43 @@ import { LanguageProvider } from './lib/LanguageProvider';
 import { MotionConfig } from 'motion/react';
 import { RootErrorFallback } from './components/common/RootErrorFallback';
 import { createLogger } from './lib/logger';
+import { markGoogleMapsAuthFailed } from './lib/maps';
 
 const bootLog = createLogger('boot');
 
 bootstrap();
 
-// Suppress unhandled Google Maps script errors in dev overlay
+function isGoogleMapsKeyError(text: string): boolean {
+  return (
+    text.includes('Google Maps') ||
+    text.includes('InvalidKeyMapError') ||
+    text.includes('ExpiredKeyMapError') ||
+    text.includes('RefererNotAllowedMapError') ||
+    text.includes('ApiNotActivatedMapError')
+  );
+}
+
+// Suppress unhandled Google Maps script errors and trigger graceful map fallback
 window.addEventListener('error', (e) => {
-  if (e.message && (e.message.includes('Google Maps') || e.message.includes('InvalidKeyMapError') || e.message === 'Script error.')) {
+  if (e.message && (isGoogleMapsKeyError(e.message) || e.message === 'Script error.')) {
     e.preventDefault();
+    if (isGoogleMapsKeyError(e.message)) markGoogleMapsAuthFailed();
     bootLog.debug('Suppressed global script error', e.message);
   }
 });
 
 window.addEventListener('unhandledrejection', (e) => {
-  if (e.reason && e.reason.message && (e.reason.message.includes('Google Maps') || e.reason.message.includes('InvalidKeyMapError'))) {
+  const msg = e.reason?.message ? String(e.reason.message) : '';
+  if (msg && isGoogleMapsKeyError(msg)) {
     e.preventDefault();
-    bootLog.debug('Suppressed global rejection', e.reason.message);
+    markGoogleMapsAuthFailed();
+    bootLog.debug('Suppressed global rejection', msg);
   }
 });
 
 (window as Window & { gm_authFailure?: () => void }).gm_authFailure = () => {
-  bootLog.debug('Google Maps authentication failed; the API key may be invalid or restricted.');
+  markGoogleMapsAuthFailed();
+  bootLog.debug('Google Maps authentication failed; falling back to OpenStreetMap.');
 };
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: unknown }> {

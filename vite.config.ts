@@ -78,7 +78,8 @@ export default defineConfig(({mode}) => {
       include: ['@mediapipe/tasks-vision', 'jsqr'],
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr: process.env.DISABLE_HMR !== 'true' && !process.env.APPLET_ID,
+      ...(process.env.DISABLE_HMR === 'true' || process.env.APPLET_ID ? { ws: false as const } : {}),
       // Cloudflare quick tunnels / preview hosts (not localhost).
       allowedHosts: true,
     },

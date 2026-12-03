@@ -51,11 +51,19 @@ export function Modal({
   if (!open) return null;
 
   return createPortal(
+    // Stop React portal synthetic event bubbling so modals mounted inside clickable cards never trigger card navigation.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       className={cn('fixed inset-0 flex items-center justify-center p-4', aboveChat ? 'z-fullscreen' : 'z-modal')}
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelledBy ?? (title ? titleId : undefined)}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onTouchEnd={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <button
         type="button"
