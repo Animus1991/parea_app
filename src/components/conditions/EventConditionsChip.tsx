@@ -5,16 +5,19 @@ import { Modal } from '../common/Modal';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
+import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { eventSetting } from '../../lib/conditions/setting';
 import { forecastAt, weatherKind, WEATHER_LABEL } from '../../lib/conditions/weather';
 import { useForecast } from '../../hooks/useConditions';
+import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import type { Event } from '../../types';
-import { EventConditionsPanel } from './EventConditionsPanel';
+import { ConditionsPhotoBackdrop } from './ConditionsPhotoBackdrop';
+import { EventConditionsDeck } from './EventConditionsDeck';
 import { WeatherIcon } from './WeatherIcon';
 
 /**
  * Small «☀ 18°» on a plan card: the forecast for that evening at a glance. A tap
- * opens «Πριν πας» (weather, trip, who is going) without leaving the list.
+ * opens the full-bleed photo-backed swipeable «Πριν πας» deck without leaving the list.
  */
 export function EventConditionsChip({
   event,
@@ -40,18 +43,28 @@ export function EventConditionsChip({
   const { t } = useLanguage();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const { depth } = useDiscoverCardImageDepth();
   const setting = eventSetting(event);
   const start = getEventDateRange(event)?.start ?? null;
-  const soon = withinDays === undefined || (start !== null && start.getTime() > Date.now() && start.getTime() - Date.now() < withinDays * 86_400_000);
+  const soon =
+    withinDays === undefined ||
+    (start !== null && start.getTime() > Date.now() && start.getTime() - Date.now() < withinDays * 86_400_000);
   // Far-off events in a feed do not fetch at all.
   const { forecast } = useForecast(soon ? event.lat : undefined, soon ? event.lng : undefined);
   if (setting === 'online' || typeof event.lat !== 'number') return null;
   const hour = start ? forecastAt(forecast, start) : null;
   const kind = hour ? weatherKind(hour.code) : null;
   if (requireForecast && !hour) return null;
-  const label = hour && kind
-    ? t(`Πριν πας: ${hour.tempC}°, ${WEATHER_LABEL[kind].el.toLowerCase()}, βροχή ${hour.rainChance}%`, `Before you go: ${hour.tempC}°, ${WEATHER_LABEL[kind].en.toLowerCase()}, rain ${hour.rainChance}%`)
-    : t('Πριν πας: καιρός, διαδρομή, ποιοι πάνε', 'Before you go: weather, trip, who is going');
+  const label =
+    hour && kind
+      ? t(
+          `Πριν πας: ${hour.tempC}°, ${WEATHER_LABEL[kind].el.toLowerCase()}, βροχή ${hour.rainChance}%`,
+          `Before you go: ${hour.tempC}°, ${WEATHER_LABEL[kind].en.toLowerCase()}, rain ${hour.rainChance}%`,
+        )
+      : t('Πριν πας: καιρός, διαδρομή, ποιοι πάνε', 'Before you go: weather, trip, who is going');
+
+  const isFullBackdrop = depth === 'full';
+  const isCancelled = !isLiveCatalogEvent(event);
 
   return (
     <>
@@ -67,7 +80,9 @@ export function EventConditionsChip({
         data-conditions-chip=""
         className={cn(
           'tap-area inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-bold tabular-nums',
-          tone === 'photo' ? 'bg-black/45 text-white backdrop-blur-sm' : 'border border-border bg-surface-raised text-ink',
+          tone === 'photo'
+            ? 'bg-black/45 text-white backdrop-blur-sm'
+            : 'border border-border bg-surface-raised text-ink',
           className,
         )}
       >
@@ -82,23 +97,46 @@ export function EventConditionsChip({
         )}
         {labelled && <span className="ml-0.5">{t('Πριν πας', 'Before you go')}</span>}
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={t('Πριν πας', 'Before you go')} size="md">
-        <p className="mb-3 text-sm font-bold text-ink">{event.title}</p>
-        <EventConditionsPanel event={event} compact />
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            if (inPage) {
-              window.setTimeout(() => document.getElementById('conditions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-            } else {
-              navigate(`/events/${event.id}#conditions`);
-            }
-          }}
-          className="mt-4 inline-flex min-h-9 w-full items-center justify-center rounded-full border border-border text-xs font-bold text-ink hover:bg-surface"
-        >
-          {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}
-        </button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t('Πριν πας', 'Before you go')}
+        size="lg"
+        className="sm:max-w-xl"
+        backdrop={<ConditionsPhotoBackdrop event={event} depth={depth} grayscale={isCancelled} />}
+        headerOnPhoto
+      >
+        <EventConditionsDeck
+          event={event}
+          compact
+          bare
+          imageDepth={depth}
+          headerLeft={<p className="truncate text-sm font-bold text-white">{event.title}</p>}
+          footer={
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                if (inPage) {
+                  window.setTimeout(
+                    () => document.getElementById('conditions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+                    60,
+                  );
+                } else {
+                  navigate(`/events/${event.id}#conditions`);
+                }
+              }}
+              className={cn(
+                'tap-area inline-flex min-h-9 w-full items-center justify-center rounded-full border text-xs font-bold transition-colors',
+                isFullBackdrop
+                  ? 'border-white/30 bg-surface-raised/90 text-ink shadow-soft backdrop-blur-md hover:bg-surface-raised'
+                  : 'border-border bg-surface-raised text-ink hover:bg-surface',
+              )}
+            >
+              {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}
+            </button>
+          }
+        />
       </Modal>
     </>
   );

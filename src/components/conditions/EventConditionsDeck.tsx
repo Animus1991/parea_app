@@ -19,6 +19,8 @@ interface EventConditionsDeckProps {
   footer?: React.ReactNode;
   /** Optional card-image height depth override (defaults to user's saved card-photo depth). */
   imageDepth?: EventCardImageDepth;
+  /** When true, omits the inner rounded card frame & backdrop because the parent Modal renders the full-bleed backdrop edge-to-edge. */
+  bare?: boolean;
   /** Additional classes for the outer photo-backed deck card. */
   className?: string;
 }
@@ -51,6 +53,7 @@ export function EventConditionsDeck({
   headerLeft,
   footer,
   imageDepth,
+  bare = false,
   className,
 }: EventConditionsDeckProps) {
   const { t } = useLanguage();
@@ -219,16 +222,18 @@ export function EventConditionsDeck({
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-2xl border border-border/80 bg-surface-raised p-3.5 shadow-soft sm:p-4',
+        bare
+          ? 'relative'
+          : 'relative overflow-hidden rounded-2xl border border-border/80 bg-surface-raised p-3.5 shadow-soft sm:p-4',
         className,
       )}
       data-conditions-deck=""
       data-image-depth={depth}
     >
       {/* Real event cover photo layered behind the widget at the active card-image height depth */}
-      <ConditionsPhotoBackdrop event={event} depth={depth} grayscale={isCancelled} />
+      {!bare && <ConditionsPhotoBackdrop event={event} depth={depth} grayscale={isCancelled} />}
 
-      <div className="relative z-10 space-y-3">
+      <div className={cn(bare ? 'space-y-3' : 'relative z-10 space-y-3')}>
         {/* Header row floating cleanly over the top photo band */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
           {headerLeft ? (

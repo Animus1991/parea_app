@@ -50,6 +50,7 @@ import {
   trafficWindowPoints,
 } from '../../lib/conditions/readiness';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
+import { canOpenConversation } from '../../lib/chatPermissions';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -166,6 +167,8 @@ export function EventConditionsExtendedPanel({
   const availabilityHere = useStore((s) => s.eventAvailability[event.id]);
   const setEventAvailability = useStore((s) => s.setEventAvailability);
   const rescheduleEvent = useStore((s) => s.rescheduleEvent);
+  const companyJoinRequests = useStore((s) => s.companyJoinRequests);
+  const blockedUserIds = useStore((s) => s.blockedUserIds);
   const ensureConversation = useChatStore((s) => s.ensureEventGroupConversation);
   const sendRichMessage = useChatStore((s) => s.sendRichMessage);
 
@@ -335,7 +338,19 @@ export function EventConditionsExtendedPanel({
       eventId: event.id,
       title: event.title,
       participantUserIds: myGroup.members,
+      selfUserId: me.id,
     });
+    const conv = useChatStore.getState().conversations.find((c) => c.id === conversationId);
+    if (!conv) return;
+    const perm = canOpenConversation(me, conv, { groups, companyJoinRequests, blockedUserIds });
+    if (!perm.canSend) {
+      toast.error(
+        perm.reasonIfLocked
+          ? t(perm.reasonIfLocked.el, perm.reasonIfLocked.en)
+          : t('Η συνομιλία είναι κλειδωμένη', 'Conversation is locked'),
+      );
+      return;
+    }
     const question = t(`Νέα ημερομηνία για «${event.title}»;`, `New date for “${event.title}”?`);
     sendRichMessage({
       conversationId,

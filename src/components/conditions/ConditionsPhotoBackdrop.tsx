@@ -60,8 +60,8 @@ export function ConditionsPhotoBackdrop({
         className={cn(
           'absolute inset-0',
           isFull
-            ? 'bg-gradient-to-b from-black/60 via-black/30 to-black/60'
-            : 'bg-gradient-to-b from-black/55 via-black/20 to-transparent',
+            ? 'bg-gradient-to-b from-black/65 via-black/30 to-black/60'
+            : 'bg-gradient-to-b from-black/65 via-black/25 to-transparent',
         )}
       />
 
