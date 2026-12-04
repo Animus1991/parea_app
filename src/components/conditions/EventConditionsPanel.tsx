@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
-import { CalendarClock, Car, Footprints, LocateFixed, Lightbulb, Users } from 'lucide-react';
+import { CalendarClock, Car, ChevronRight, Footprints, LocateFixed, Lightbulb, Users } from 'lucide-react';
 import { useStore } from '../../store';
 import { useChatStore } from '../../store/chatStore';
 import { useLanguage } from '../../lib/i18n';
@@ -12,11 +12,18 @@ import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { parseDurationHours } from '../../lib/miniOutings';
 import { buildAdvice, isWet, rainDelayMinutes, type ConditionLevel } from '../../lib/conditions/advice';
 import { attendanceChange, eventAttendance, markAttendanceSeen } from '../../lib/conditions/attendance';
+import { buildEventChecklist, loadEventChecklistState } from '../../lib/conditions/checklist';
 import { suggestSlots } from '../../lib/conditions/reschedule';
 import { eventSetting, SETTING_LABEL } from '../../lib/conditions/setting';
 import { leaveBy, trafficLevel, TRAFFIC_LABEL } from '../../lib/conditions/traffic';
+import {
+  compareTransportModes,
+  pickNonCarAlternative,
+  type ParkingDifficulty,
+} from '../../lib/conditions/transport';
 import { dayOf, daysUntilForecast, forecastAt, hourKey, weatherKind, WEATHER_LABEL, worstHourBetween } from '../../lib/conditions/weather';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
+import { useEventCarpool } from '../../hooks/useEventCarpool';
 import { canOpenConversation } from '../../lib/chatPermissions';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
@@ -25,6 +32,12 @@ const LEVEL_DOT: Record<ConditionLevel, string> = {
   good: 'bg-emerald-500',
   watch: 'bg-amber-500',
   risk: 'bg-rose-500',
+};
+
+const PARKING_TONE: Record<ParkingDifficulty, string> = {
+  easy: 'text-emerald-700 dark:text-emerald-400',
+  moderate: 'text-amber-700 dark:text-amber-400',
+  hard: 'text-rose-700 dark:text-rose-400',
 };
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -48,10 +61,12 @@ export function EventConditionsPanel({
   event,
   compact = false,
   onPhotoFooter = false,
+  onOpenExtended,
 }: {
   event: Event;
   compact?: boolean;
   onPhotoFooter?: boolean;
+  onOpenExtended?: () => void;
 }) {
   const { t, language } = useLanguage();
   const me = useStore((s) => s.currentUser);
@@ -87,6 +102,25 @@ export function EventConditionsPanel({
   const originHour = firstLeave ? forecastAt(originForecast, firstLeave) : null;
   const rainExtra = rainDelayMinutes(travel, isWet(originHour) || isWet(hour));
   const leave = travel && start ? leaveBy(start, travel.minutes + rainExtra) : null;
+
+  const transportSummary = useMemo(
+    () =>
+      compareTransportModes({
+        event,
+        origin: location.position,
+        travel,
+        start,
+        wet: isWet(originHour) || isWet(hour),
+      }),
+    [event, location.position, travel, start, originHour, hour],
+  );
+  const nonCarAlt = useMemo(() => pickNonCarAlternative(transportSummary), [transportSummary]);
+  const carpool = useEventCarpool({
+    event,
+    groups,
+    users,
+    selfUserId: me?.id ?? 'guest_self',
+  });
 
   const cancelled = !isLiveCatalogEvent(event);
   const attendance = eventAttendance(event, groups);
@@ -243,13 +277,61 @@ export function EventConditionsPanel({
                 <p className="font-medium text-ink-muted">{t('Το ακριβές σημείο ανακοινώνεται στην παρέα', 'The exact spot is shared with the group')}</p>
               ) : location.status === 'on' && travel && leave ? (
                 <>
-                  <p className="font-bold text-ink">
-                    ~{travel.minutes}′ {travel.mode === 'walk' ? t('με τα πόδια', 'on foot') : t('με αυτοκίνητο', 'by car')} · {t('φύγε', 'leave')} {hm(leave)}
+                  <p className="flex flex-wrap items-baseline gap-x-1.5 font-bold text-ink">
+                    <span>
+                      ~{travel.minutes}′ {travel.mode === 'walk' ? t('με τα πόδια', 'on foot') : t('με αυτοκίνητο', 'by car')} · {t('φύγε', 'leave')} {hm(leave)}
+                    </span>
+                    {travel.mode === 'drive' && (
+                      <span
+                        className={cn('text-xs font-semibold', PARKING_TONE[transportSummary.parking.difficulty])}
+                        data-summary-parking={transportSummary.parking.difficulty}
+                      >
+                        · {t(transportSummary.parking.labelEl, transportSummary.parking.labelEn)}
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs font-medium text-ink-muted">
                     {travel.mode === 'drive' ? `${t(TRAFFIC_LABEL[trafficLevel(travel.trafficFactor)].el, TRAFFIC_LABEL[trafficLevel(travel.trafficFactor)].en)} · ` : ''}
                     {sourceLabel} · {t('το βλέπεις μόνο εσύ', 'only you see this')}
                   </p>
+                  {((travel.mode === 'drive' && nonCarAlt) || carpool.driverCount > 0) && (
+                    <div
+                      className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs font-semibold"
+                      data-summary-commute-extras=""
+                    >
+                      {travel.mode === 'drive' && nonCarAlt && (
+                        <span className="tabular-nums text-ink-muted">
+                          {nonCarAlt.mode === 'walk'
+                            ? t(`ή περπάτημα ~${nonCarAlt.minutes}′`, `or walk ~${nonCarAlt.minutes}m`)
+                            : t(`ή ΜΜΜ ~${nonCarAlt.minutes}′`, `or transit ~${nonCarAlt.minutes}m`)}
+                        </span>
+                      )}
+                      {travel.mode === 'drive' && nonCarAlt && carpool.driverCount > 0 && (
+                        <span className="text-ink-muted" aria-hidden>·</span>
+                      )}
+                      {carpool.driverCount > 0 && (
+                        onOpenExtended ? (
+                          <button
+                            type="button"
+                            onClick={onOpenExtended}
+                            className="text-left text-emerald-700 hover:underline dark:text-emerald-400"
+                          >
+                            {t(
+                              `Carpool στην παρέα (${countNoun(carpool.totalFreeSeats, 'θέση', 'θέσεις')}${carpool.firstDriverName ? ` · ${carpool.firstDriverName}` : ''})`,
+                              `Group carpool (${countNoun(carpool.totalFreeSeats, 'seat', 'seats')}${carpool.firstDriverName ? ` · ${carpool.firstDriverName}` : ''})`,
+                            )}
+                          </button>
+                        ) : (
+                          <span className="text-emerald-700 dark:text-emerald-400">
+                            {t(
+                              `Carpool στην παρέα (${countNoun(carpool.totalFreeSeats, 'θέση', 'θέσεις')})`,
+                              `Group carpool (${countNoun(carpool.totalFreeSeats, 'seat', 'seats')})`,
+                            )}
+                          </span>
+                        )
+                      )}
+                    </div>
+                  )}
                 </>
               ) : location.status === 'unsupported' ? (
                 <p className="font-medium text-ink-muted">{t('Η συσκευή δεν δίνει τοποθεσία', 'This device cannot share a location')}</p>
@@ -272,6 +354,41 @@ export function EventConditionsPanel({
                           'With your permission. We send a rounded position for the travel estimate.',
                         )}
                   </p>
+                  <div
+                    className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs font-semibold"
+                    data-summary-commute-extras=""
+                  >
+                    <span
+                      className={PARKING_TONE[transportSummary.parking.difficulty]}
+                      data-summary-parking={transportSummary.parking.difficulty}
+                    >
+                      {t(transportSummary.parking.labelEl, transportSummary.parking.labelEn)}
+                    </span>
+                    {carpool.driverCount > 0 && (
+                      <>
+                        <span className="text-ink-muted" aria-hidden>·</span>
+                        {onOpenExtended ? (
+                          <button
+                            type="button"
+                            onClick={onOpenExtended}
+                            className="text-left text-emerald-700 hover:underline dark:text-emerald-400"
+                          >
+                            {t(
+                              `Carpool στην παρέα (${countNoun(carpool.totalFreeSeats, 'θέση', 'θέσεις')})`,
+                              `Group carpool (${countNoun(carpool.totalFreeSeats, 'seat', 'seats')})`,
+                            )}
+                          </button>
+                        ) : (
+                          <span className="text-emerald-700 dark:text-emerald-400">
+                            {t(
+                              `Carpool στην παρέα (${countNoun(carpool.totalFreeSeats, 'θέση', 'θέσεις')})`,
+                              `Group carpool (${countNoun(carpool.totalFreeSeats, 'seat', 'seats')})`,
+                            )}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </>
               )}
             </Row>
@@ -331,6 +448,27 @@ export function EventConditionsPanel({
             ))}
           </ul>
         )}
+
+        {!cancelled && onOpenExtended && (() => {
+          const saved = loadEventChecklistState(event.id);
+          const list = buildEventChecklist(event, setting, hour, saved.customItems);
+          const done = list.filter((i) => saved.checkedIds.includes(i.id)).length;
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/75 pt-2.5 text-2xs">
+              <span className="font-semibold tabular-nums text-ink-muted">
+                {t(`Λίστα προετοιμασίας ${done}/${list.length}`, `Prep checklist ${done}/${list.length}`)}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenExtended}
+                className="tap-area inline-flex min-h-7 shrink-0 items-center gap-0.5 whitespace-nowrap font-bold text-accent-strong transition-colors hover:underline"
+              >
+                {t('Λίστα, ΜΜΜ & Carpool', 'Checklist, Transit & Carpool')}
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </div>
+          );
+        })()}
       </div>
 
       {showAlternatives && alternatives.length > 0 && (

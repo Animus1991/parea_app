@@ -305,7 +305,12 @@ export function EventConditionsDeck({
                 activePane !== 0 && !isDragging && 'h-0 overflow-hidden pointer-events-none',
               )}
             >
-              <EventConditionsPanel event={event} compact={compact} onPhotoFooter={isFullBackdrop} />
+              <EventConditionsPanel
+                event={event}
+                compact={compact}
+                onPhotoFooter={isFullBackdrop}
+                onOpenExtended={() => goTo(1)}
+              />
             </div>
 
             {/* Slide 1: Εκτεταμένη μορφή */}
